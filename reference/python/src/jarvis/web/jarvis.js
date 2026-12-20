@@ -1437,6 +1437,7 @@
     if (result.card?.type === "mail") showMail(result.card);
     else if (result.card?.type === "vision") vision.capture(result.card.question);
     else if (result.card?.type === "download") saveFile(result.card.filename, result.card.text);
+    else if (result.card?.type === "pair_phone") pairPhone();
     else if (mailShown) { mailShown = null; cards.remove("mail"); }  // Entwurf abgebrochen: anderer Wunsch
     const researched = result.route === "research" || result.route?.endsWith(":research");
     const web = actions.find((a) => a.capability === "web.search" && a.status === "succeeded");
@@ -2929,6 +2930,28 @@
   }
 
   // Timer abgelaufen, Erinnerung, Termin: JARVIS meldet sich von selbst – auch mitten in einer Antwort
+  // „Verbinde mein Handy“: Gerätezugang anlegen und den QR-Code als Karte zeigen
+  async function pairPhone() {
+    const card = el("section", "card pair");
+    const body = el("div");
+    body.append(el("p", "kicker", "Handy verbinden"), el("p", "answer", "Erzeuge den Zugang …"));
+    card.append(body);
+    cards.show("pair", card, 300000);
+    try {
+      const result = await api("POST", "/v1/settings/devices", { name: `Handy ${new Date().toLocaleDateString("de-DE")}`, area: null });
+      const qr = el("div", "qr");
+      qr.innerHTML = result.qr_svg || "";  // SVG vom eigenen Server (segno), ohne Skripte
+      const link = el("a", "link", result.url);
+      link.href = result.url;
+      link.target = "_blank";
+      body.querySelector(".answer").textContent = "Mit der Handykamera scannen (gleiches WLAN). Der Zugang lässt sich im Zahnrad unter Geräte widerrufen.";
+      card.prepend(qr);
+      body.append(link);
+    } catch (err) {
+      body.querySelector(".answer").textContent = err.message;
+    }
+  }
+
   // Datei im Download-Ordner ablegen (Notizen) – ohne Server-Link, direkt aus dem Text
   function saveFile(name, text) {
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
@@ -3474,7 +3497,7 @@
       try {
         ({ memories: this.items } = await api("GET", "/v1/settings/memory"));
         this.showTraining(await api("GET", "/v1/training").catch(() => null));
-        ({ learned: this.learned, speech_fixes: this.fixes = [], training_examples: this.examples = 0 } = await api("GET", "/v1/settings/learned"));
+        ({ learned: this.learned, speech_fixes: this.fixes = [], training_examples: this.examples = 0, week: this.week = {} } = await api("GET", "/v1/settings/learned"));
         els.memError.hidden = true;
       } catch (err) { this.fail(err); return; }
       this.render();
@@ -3516,7 +3539,26 @@
         li.append(info, side);
         return li;
       }),
-      el("li", "note", `Gesammelte Gespräche für das spätere Nachtraining: ${this.examples}`));
+      el("li", "note", `Gesammelte Gespräche für das spätere Nachtraining: ${this.examples}`),
+      this.weekChart());
+    },
+    weekChart() {
+      const days = Object.entries(this.week || {});
+      const li = el("li", "week-chart");
+      if (!days.length) return li;
+      const max = Math.max(1, ...days.map(([, n]) => n));
+      const names = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+      const bars = el("div", "bars");
+      for (const [day, n] of days) {
+        const col = el("div", "bar");
+        const fill = el("span", "fill");
+        fill.style.height = `${Math.round(100 * n / max)}%`;
+        col.title = `${day}: ${n} erledigt`;
+        col.append(el("span", "num", String(n)), fill, el("span", "day", names[new Date(day + "T12:00").getDay()]));
+        bars.append(col);
+      }
+      li.append(el("span", "name", "Diese Woche erledigt"), bars);
+      return li;
     },
     fail(err) { els.memError.textContent = err.message; els.memError.hidden = false; },
     render() {

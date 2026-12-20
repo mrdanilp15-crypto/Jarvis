@@ -744,8 +744,30 @@ PRICE_WATCH = re.compile(r"^(?:sag|sage|gib|meld|melde)\w* (?:mir )?(?:bescheid|
                          r"(?: (?:fällt|kostet|ist|liegt|sinkt|gibt))?$")
 
 
+WEEK_REVIEW = re.compile(r"^(?:wie war (?:meine|die|diese) woche|wochenrückblick|wochenbilanz|"
+                         r"was hast du (?:diese|in dieser) woche (?:für mich )?(?:gemacht|erledigt|getan))$")
+
+
+VOICE_FAST = re.compile(r"^(?:sprich|sprech|rede|red)(?: bitte| mal| etwas| ein bisschen| ein wenig)* (?P<how>schneller|langsamer)$")
+VOICE_NEXT = re.compile(r"^(?:andere stimme|nimm (?:eine )?andere stimme|(?:wechsel|wechsle|ändere|änder)(?: bitte)? (?:deine |die )?stimme)$")
+VOICE_PICK = re.compile(r"^(?:nimm|wechsel zu|wechsle zu|nutze|benutze|sprich mit)(?: der| die)? stimme (?:von )?(?P<name>thorsten|karlsson|pavoque|kerstin|ramona|eva)$")
+VOICE_LIST = re.compile(r"^welche stimmen (?:hast du|gibt es|kannst du)$")
+_VOICE_NAMES = {"thorsten": "de_DE-thorsten-high", "karlsson": "de_DE-karlsson-low", "pavoque": "de_DE-pavoque-low",
+                "kerstin": "de_DE-kerstin-low", "ramona": "de_DE-ramona-low", "eva": "de_DE-eva_k-x_low"}
+
+
 def _music_and_more(simple: str, raw: str) -> FastPathMatch | None:
     low = raw.lower().strip(" .!?")
+    if m := VOICE_FAST.match(simple):
+        return FastPathMatch("system.voice", {"faster" if m["how"] == "schneller" else "slower": True}, 0.95, "voice")
+    if VOICE_NEXT.match(simple):
+        return FastPathMatch("system.voice", {"next": True}, 0.95, "voice")
+    if m := VOICE_PICK.match(simple):
+        return FastPathMatch("system.voice", {"voice": _VOICE_NAMES[m["name"]]}, 0.95, "voice")
+    if VOICE_LIST.match(simple):
+        return FastPathMatch("system.voice", {}, 0.95, "voice_list")
+    if WEEK_REVIEW.match(simple):
+        return FastPathMatch("assistant.week_review", {}, 0.95, "week_review")
     if m := PRICE_WATCH.match(low):
         url = re.search(r"(https?://\S+|www\.\S+|[\w-]+\.(?:de|com|net|org|eu|at|ch)/\S*)", raw)
         if url:

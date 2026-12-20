@@ -182,6 +182,19 @@ def register_web_capabilities(registry: ToolRegistry, search: WebSearch) -> None
             handler=web_fetch,
         ))
 
+    async def web_recipe(args: dict[str, Any], ctx: InvocationContext) -> Any:
+        from .recipes import find_recipe
+        return await find_recipe(search, search._client, args["query"])
+
+    if registry.get("web.recipe") is None:
+        registry.register(Capability(
+            name="web.recipe", domain="web", risk_class="R0", output_trust="untrusted", timeout_s=20.0,
+            description="Sucht ein Kochrezept im Internet und liefert Titel, Zutaten und Arbeitsschritte.",
+            input_schema={"type": "object", "additionalProperties": False, "required": ["query"],
+                          "properties": {"query": {"type": "string", "minLength": 2, "maxLength": 200}}},
+            handler=web_recipe,
+        ))
+
     async def web_search(args: dict[str, Any], ctx: InvocationContext) -> Any:
         results = await search.search(scoped(args["query"], args.get("site")), limit=args.get("count", 5))
         if not results:

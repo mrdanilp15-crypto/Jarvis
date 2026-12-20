@@ -53,6 +53,15 @@ def register_assistant_capabilities(registry: ToolRegistry, *, probes: Probes, w
         tomorrow = await day_plan({"day": "tomorrow", **({"location": args["location"]} if args.get("location") else {})}, ctx)
         return {"today": activity.on() if activity is not None else {}, "tomorrow": tomorrow}
 
+    async def week_review(args: dict[str, Any], ctx: InvocationContext) -> Any:
+        return {"days": activity.week() if activity is not None else {}}
+
+    registry.register(Capability(
+        name="assistant.week_review", domain="assistant", risk_class="R0",
+        description="Wochenrückblick: was JARVIS in den letzten 7 Tagen erledigt hat und was am meisten genutzt wurde.",
+        input_schema={"type": "object", "additionalProperties": False, "properties": {}},
+        handler=week_review,
+    ))
     registry.register(Capability(
         name="assistant.day_review", domain="assistant", risk_class="R0", timeout_s=25.0,
         description="Tagesrückblick: was JARVIS heute erledigt hat und was morgen ansteht (Termine, Wetter).",

@@ -17,7 +17,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from .calc import volume
-from .extras import extra_answer
+from . import fun, recipes
+from .extras import carrier_for, extra_answer, parcel_request, tracking_url
 from .context import ContextBuilder, Situation
 from .errors import JarvisError
 from .events import CloudEvent, EventBus, new_id
@@ -219,6 +220,15 @@ def _stem(word: str) -> str:
     return word
 
 
+SPEAKER_ENROLL = re.compile(r"(?i)^(?:jarvis,? )?(?:lern(?:e)? meine stimme|merk dir meine stimme|das bin ich|das war ich)"
+                            r"(?:[,.]? (?:ich bin|ich heiße|hier ist|hier spricht) (?P<name>[\wäöüß]+))?[.!]*$")
+SPEAKER_WHO = re.compile(r"(?i)^(?:jarvis,? )?(?:wer spricht(?: gerade)?|erkennst du (?:mich|meine stimme)|weißt du,? wer ich bin)\??$")
+SPEAKER_FORGET = re.compile(r"(?i)^(?:jarvis,? )?vergiss (?:die stimme von|das stimmprofil von) (?P<name>[\wäöüß]+)[.!]*$")
+PAIR_PHONE = re.compile(r"^(?:verbinde|verbind|kopple|koppel|koppeln|verknüpfe)(?: mir)? (?:mein |das |ein )?(?:handy|smartphone|telefon|tablet)"
+                        r"(?: mit dir)?$|^(?:handy|smartphone|tablet) (?:verbinden|koppeln|einrichten)$|^wie verbinde ich mein handy$")
+CUSTOM_COMMAND = re.compile(r"^wenn ich [„\"'‚]?(?P<trigger>[^„\"'‚“‘]{2,40}?)[“\"'‘]? sage,? (?:dann )?(?:sollst du |mach |mache )?(?P<steps>.{3,400})$", re.I)
+
+
 def strip_filler(text: str) -> str:
     """Schneidet floskelhafte Schluss-Rückfragen ab („Haben Sie noch Fragen?“) – nie die ganze Antwort."""
     for _ in range(3):
@@ -279,6 +289,8 @@ class Session:
     mail: MailDraft | None = None  # E-Mail im Entstehen: die nächsten Sätze sind Empfänger, Betreff, Text
     last_turn_at: datetime | None = None
     last_turn: tuple[str, str, str, list[str]] | None = None  # (Satz, Antwort, Weg, Werkzeuge) – für „Das war falsch“
+    game: Any = None  # fun.Game: laufendes Quiz/Rätsel – der nächste Satz ist die Antwort
+    recipe: Any = None  # laufendes Rezept: {"title","ingredients","steps","idx","timer"}
     dims: tuple[list[float], str] | None = None  # zuletzt genannte Maße („3940 x 1750 x 1730“) für Anschlusssätze
     last_domains: frozenset[str] = frozenset()  # Werkzeugbereiche der letzten Runde (für Anschlusssätze, toolgate.py)
 
@@ -372,7 +384,10 @@ class Orchestrator:
         # Wen meint „an Mama“ bzw. „max punkt mustermann at gmx punkt de“? (Kontakte aus der Konfiguration)
         self.recipient_resolver = recipient_resolver or resolve_recipient
         self.protocols: Any = None  # protocols.ProtocolStore – „Protokoll Gute Nacht“
-        self._away: dict[str, datetime] = {}  # „Ich gehe jetzt“ – wann, für „Sie waren 2 Stunden weg“
+        self._away: dict[str, datetime] = {}
+        self._last_speaker: str | None = None
+        self.speakers: Any = None  # voice.speaker.SpeakerBook – Stimmprofile (nur mit lokaler Erkennung)
+        self._last_parcel: tuple[str, str] | None = None  # „Wo ist mein Paket?“ ohne Nummer: die zuletzt genannte  # „Ich gehe jetzt“ – wann, für „Sie waren 2 Stunden weg“
         self.feedback: Any = None  # feedback.FeedbackStore – „Das war falsch“
         self.activity: Any = None  # activity.ActivityLog – zählt Erledigtes für den Tagesrückblick
         self.history: Any = None  # learning.History – jeder Wortwechsel, auch über Neustarts
@@ -418,7 +433,7 @@ class Orchestrator:
         if not result.retracted and result.text and not result.pending_confirmation:
             self._learn(req, result)
             self._learn_more(req, result, session, situation, previous)
-        result.awaiting_reply = bool(session and (session.expect or session.mail or
+        result.awaiting_reply = result.awaiting_reply or bool(session and (session.expect or session.mail or
                                                   (session.offer and session.offer.affirm)))
         if session is not None and result.text and not result.route.startswith("llm"):
             # Auch Sofortbefehle und Nachgeschlagenes gehören in den Verlauf – sonst weiß das Sprachmodell bei der
@@ -502,6 +517,22 @@ class Orchestrator:
                     ctx=PolicyContext(tainted=False, allowed_domains=None, mode=req.mode, now=situation.now),
                 )
                 return self._fast_path_result(record, {"title": item.get("title")})
+
+        # Spiele (Quiz, Rätsel, Kopfrechnen, Wer bin ich?): Fragen und Lösungen fest, ohne Sprachmodell
+        if (played := self._play(req.text, session)) is not None:
+            return played
+        # Eigene Sprachbefehle: „Wenn ich ‚Kinoabend‘ sage, dann Licht aus und öffne Netflix“
+        if (custom := self._custom_command(req.text)) is not None:
+            return custom
+        # Handy koppeln und Pakete verfolgen
+        if PAIR_PHONE.match(req.text.lower().strip(" .!?")):
+            return TurnResult(self.style.pair_phone_text(), route="fast_path", card={"type": "pair_phone"})
+        if (voice_id := self._speaker(req.text)) is not None:
+            return voice_id
+        if (cooking := await self._recipe(req, session, situation)) is not None:
+            return cooking
+        if (parcel := await self._parcel(req, situation)) is not None:
+            return parcel
 
         # 2) Intent-Erkennung: Gesprächs-Intents und Befehle deterministisch, ohne LLM
         if (extra := extra_answer(req.text, situation.now)) is not None:  # Countdown, Würfel, Weltuhr, Witz …
@@ -1139,6 +1170,126 @@ class Orchestrator:
             minutes = int((situation.now - since).total_seconds() // 60) if since else None
             result.text = self.style.return_text(minutes, done)
         return result
+
+    def _play(self, text: str, session: Session) -> TurnResult | None:
+        game = session.game
+        if (started := fun.start(text, game)) is not None:
+            session.game, question = started
+            return TurnResult(question, route="fast_path", awaiting_reply=True)
+        if game is None:
+            return None
+        if game.done:
+            session.game = None
+            return None
+        reply, session.game = fun.answer(text, game)
+        return TurnResult(reply, route="fast_path", awaiting_reply=session.game is not None and not session.game.done)
+
+    def _custom_command(self, text: str) -> TurnResult | None:
+        m = CUSTOM_COMMAND.match(text.strip().rstrip(".!"))
+        if not m or self.protocols is None:
+            return None
+        trigger = m["trigger"].strip(" ,'\"„“‚‘")
+        steps = [s.strip(" ,.") for s in re.split(r",\s*(?:und |dann )?|\s+und dann\s+|\s+dann\s+|\s+und\s+(?=(?:mach|schalt|öffne|spiel|starte|stell|sperr|dimm|zeig|sag|setz)\b)",
+                                                 m["steps"], flags=re.I) if s.strip(" ,.")]
+        if not trigger or not steps:
+            return None
+        known = [s for s in steps if (self.fast_path and self.fast_path.match(s)) or conversation_intent(s)]
+        try:
+            self.protocols.save(None, trigger[:40], [trigger], steps)
+        except JarvisError as exc:
+            return TurnResult(exc.user_message or "Das konnte ich nicht anlegen.", route="fast_path")
+        return TurnResult(self.style.custom_command_text(trigger, steps, known), route="fast_path")
+
+    def _speaker(self, text: str) -> TurnResult | None:
+        text = text.strip()
+        enroll, who, forget = SPEAKER_ENROLL.match(text), SPEAKER_WHO.match(text), SPEAKER_FORGET.match(text)
+        if not (enroll or who or forget):
+            return None
+        book = self.speakers
+        if forget:
+            ok = book is not None and book.forget(forget["name"].strip())
+            return TurnResult(self.style.speaker_forgot(forget["name"].strip(), ok), route="fast_path")
+        pcm = book.source() if book is not None else None
+        if pcm is None:
+            return TurnResult(self.style.speaker_needs_local(), route="fast_path")
+        if enroll:
+            name = (enroll["name"] or "").strip(" .!?").title() or self._last_speaker
+            if not name:
+                return TurnResult(self.style.speaker_ask_name(), route="fast_path")
+            self._last_speaker = name
+            count = book.enroll(name, pcm)
+            return TurnResult(self.style.speaker_enrolled(name, count), route="fast_path")
+        name, score = book.identify(pcm)
+        return TurnResult(self.style.speaker_identified(name, bool(book.profiles)), route="fast_path")
+
+    async def _recipe(self, req: TurnRequest, session: Session, situation: Situation) -> TurnResult | None:
+        text = req.text.strip()
+        ctx = PolicyContext(tainted=False, allowed_domains=None, mode=req.mode, now=situation.now)
+
+        def say(idx: int) -> TurnResult:
+            rec = session.recipe
+            rec["idx"] = idx
+            step = rec["steps"][idx]
+            rec["timer"] = recipes.step_minutes(step)
+            return TurnResult(self.style.recipe_step(idx + 1, len(rec["steps"]), step, rec["timer"]),
+                              route="fast_path", awaiting_reply=True)
+
+        rec = session.recipe
+        if rec is not None:
+            if rec.get("timer") and recipes.YES.match(text):
+                minutes, rec["timer"] = rec["timer"], None
+                record = await self.request_action(
+                    capability="timer.start", arguments={"duration_s": minutes * 60, "label": rec["title"][:40]},
+                    principal=req.principal, correlation_id=req.correlation_id, session_id=req.session_id,
+                    via="fast_path", ctx=ctx)
+                return TurnResult(self.style.recipe_timer(minutes, record.status == "succeeded"), route="fast_path",
+                                  actions=[record], awaiting_reply=True)
+            if recipes.STOP.match(text):
+                session.recipe = None
+                return TurnResult(self.style.recipe_done(rec["title"], finished=False), route="fast_path")
+            if recipes.INGREDIENTS.search(text):
+                return TurnResult(self.style.recipe_ingredients(rec), route="fast_path", awaiting_reply=True)
+            if recipes.NEXT.match(text):
+                if rec["idx"] + 1 >= len(rec["steps"]):
+                    session.recipe = None
+                    return TurnResult(self.style.recipe_done(rec["title"]), route="fast_path")
+                return say(rec["idx"] + 1)
+            if recipes.AGAIN.match(text):
+                return say(rec["idx"])
+            if recipes.BACK.match(text):
+                return say(max(rec["idx"] - 1, 0))
+        query = recipes.query_for(text)
+        if query is None or self.registry.get("web.recipe") is None:
+            return None
+        record = await self.request_action(
+            capability="web.recipe", arguments={"query": query[:200]}, principal=req.principal,
+            correlation_id=req.correlation_id, session_id=req.session_id, via="fast_path", ctx=ctx)
+        result = record.result if record.status == "succeeded" else None
+        if not isinstance(result, dict) or not result.get("steps"):
+            return TurnResult(self.style.recipe_none(query), route="fast_path", actions=[record])
+        session.recipe = {**result, "idx": -1, "timer": None}
+        return TurnResult(self.style.recipe_start(session.recipe), route="fast_path", actions=[record], awaiting_reply=True)
+
+    async def _parcel(self, req: TurnRequest, situation: Situation) -> TurnResult | None:
+        found = parcel_request(req.text)
+        if found is None:
+            return None
+        number, carrier = found
+        if number is None:
+            number, carrier = self._last_parcel or (None, carrier)
+        if number is None:
+            return TurnResult(self.style.parcel_ask(), route="fast_path", awaiting_reply=True)
+        carrier = carrier_for(number, carrier)
+        self._last_parcel = (number, carrier)
+        name, url = tracking_url(number, carrier)
+        if self.registry.get("pc.open_url") is None:
+            return TurnResult(self.style.parcel_link(name, url), route="fast_path")
+        record = await self.request_action(
+            capability="pc.open_url", arguments={"url": url}, principal=req.principal, correlation_id=req.correlation_id,
+            session_id=req.session_id, via="fast_path",
+            ctx=PolicyContext(tainted=False, allowed_domains=None, mode=req.mode, now=situation.now))
+        text = self.style.parcel_opened(name, number) if record.status == "succeeded" else self.style.parcel_link(name, url)
+        return TurnResult(text, route="fast_path", actions=[record])
 
     def _user_id(self, req: TurnRequest) -> str | None:
         return req.principal.actor.split(":", 1)[1] if req.principal.actor.startswith("user:") else None

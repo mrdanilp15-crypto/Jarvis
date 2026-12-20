@@ -468,7 +468,9 @@ def create_app(container: Container) -> FastAPI:
         return {"learned": [{"key": k, "said": v.get("said", k), "capability": v["capability"], "learned": v.get("learned")}
                             for k, v in reversed(list(items.items()))],
                 "speech_fixes": [{"key": k, "heard": k, "meant": v} for k, v in (fixes.data.items() if fixes else [])],
-                "training_examples": training.count() if training is not None else 0}
+                "training_examples": training.count() if training is not None else 0,
+                "week": {day: sum(counts.values()) for day, counts in activity.week().items()}
+                if (activity := getattr(container.orchestrator, "activity", None)) is not None else {}}
 
     @app.delete("/v1/settings/learned", tags=["Einstellungen"])
     async def forget_learned(said: str, who: Principal = Depends(principal)) -> dict:

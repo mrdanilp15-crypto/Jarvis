@@ -33,5 +33,11 @@ class ActivityLog:
             tmp.write_text(json.dumps(self.days), encoding="utf-8")
             os.replace(tmp, self.path)
 
+    def week(self, today: date | None = None) -> dict[str, dict[str, int]]:
+        """Die letzten 7 Tage (heute eingeschlossen): Tag -> {Fähigkeit: Anzahl}."""
+        today = today or date.today()
+        return {(today - timedelta(days=i)).isoformat(): dict(self.days.get((today - timedelta(days=i)).isoformat(), {}))
+                for i in range(6, -1, -1)}
+
     def on(self, day: date | None = None) -> dict[str, int]:
         return dict(self.days.get((day or date.today()).isoformat(), {}))

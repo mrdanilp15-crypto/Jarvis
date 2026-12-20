@@ -133,3 +133,54 @@ def extra_answer(text: str, now: datetime) -> str | None:
 
 
 __all__ = ["extra_answer", "timedelta"]
+
+
+# -- Pakete: Sendungsnummer erkennen und die Seite des Paketdiensts öffnen ------------------------------------
+CARRIERS = {
+    "dhl": ("DHL", "https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode={n}"),
+    "hermes": ("Hermes", "https://www.myhermes.de/empfangen/sendungsverfolgung/sendungsinformation#{n}"),
+    "dpd": ("DPD", "https://tracking.dpd.de/status/de_DE/parcel/{n}"),
+    "gls": ("GLS", "https://gls-group.com/DE/de/paketverfolgung?match={n}"),
+    "ups": ("UPS", "https://www.ups.com/track?loc=de_DE&tracknum={n}"),
+    "amazon": ("Amazon", "https://track.amazon.de/tracking/{n}"),
+}
+PARCEL = re.compile(r"^(?:wo ist|verfolg(?:e)?|zeig(?:e)?(?: mir)?|status(?: von)?|sendungsverfolgung(?: für)?|wann kommt)"
+                    r"(?: mein| das| meine| die)?(?: (?P<carrier>dhl|hermes|dpd|gls|ups|amazon))?[- ]?"
+                    r"(?:paket|sendung|lieferung|bestellung)(?: (?:von|bei|mit) (?P<carrier2>dhl|hermes|dpd|gls|ups|amazon))?"
+                    r"(?:(?: mit)?(?: der)?(?: (?:sendungs|tracking)?nummer)? (?P<number>[a-z0-9 ]{8,40}))?$")
+
+
+def carrier_for(number: str, named: str | None = None) -> str:
+    n = number.upper()
+    if named:
+        return named
+    if n.startswith("1Z"):
+        return "ups"
+    if n.startswith("TBA"):
+        return "amazon"
+    if n.startswith(("JJD", "JVGL", "00340")) or (n.isdigit() and len(n) in (12, 20)):
+        return "dhl"
+    if n.startswith("H") or (n.isdigit() and len(n) == 14 and not n.startswith("0")):
+        return "hermes"
+    if n.isdigit() and len(n) == 14:
+        return "dpd"
+    if n.isdigit() and len(n) in (11, 12):
+        return "gls"
+    return "dhl"
+
+
+def parcel_request(text: str) -> tuple[str | None, str | None] | None:
+    """(Nummer, Paketdienst) aus „Wo ist mein DHL-Paket 00340434…?“ – None, wenn es nicht um ein Paket geht."""
+    t = re.sub(r"\s+", " ", text.lower().strip(" .!?"))
+    m = PARCEL.match(t)
+    if not m:
+        return None
+    number = re.sub(r"\s+", "", m["number"] or "").upper() or None
+    if number and not re.search(r"\d", number):
+        number = None
+    return number, (m["carrier"] or m["carrier2"])
+
+
+def tracking_url(number: str, carrier: str) -> tuple[str, str]:
+    name, template = CARRIERS[carrier]
+    return name, template.format(n=number)

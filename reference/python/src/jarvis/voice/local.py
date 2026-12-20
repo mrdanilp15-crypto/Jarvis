@@ -223,6 +223,7 @@ class LocalSpeech:
         self.transcriber = transcriber
         self.wake_factory = wake_factory
         self.prompt = prompt or (lambda: "Jarvis")
+        self.last_pcm: bytes | None = None
         self._lock = asyncio.Lock()
 
     @property
@@ -242,6 +243,7 @@ class LocalSpeech:
         async with self._lock:
             started = time.monotonic()
             text = await asyncio.to_thread(self.transcriber, pcm, self.prompt())
+            self.last_pcm = pcm  # für das Stimmprofil („Wer spricht?“)
             log.info("Whisper: %.1f s Audio in %.2f s", len(pcm) / 2 / RATE, time.monotonic() - started)
             if self.recorder is not None and text.strip():
                 try:

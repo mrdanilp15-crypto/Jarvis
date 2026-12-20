@@ -1118,3 +1118,16 @@ body[data-fx="aus"] .card > .sheen { display: none; }
 .memories .name { white-space: normal; }
 #panel-memory h3 { margin: 18px 0 6px; font-size: 0.95rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent, #6cf); }
 #train-state { display: flex; flex-direction: column; gap: 4px; }
+
+/* Handy verbinden: QR-Code-Karte */
+.card.pair { display: flex; gap: 14px; align-items: center; }
+.card.pair .qr { width: 150px; height: 150px; flex: none; background: #fff; padding: 6px; border-radius: 6px; }
+.card.pair .qr svg { width: 100%; height: 100%; }
+.card.pair .link { display: block; margin-top: 6px; font-size: 12px; word-break: break-all; color: var(--accent, #2ec8ff); }
+
+/* Wochen-Statistik im Gedächtnis-Reiter */
+.week-chart { display: block; }
+.week-chart .bars { display: flex; gap: 8px; align-items: flex-end; height: 96px; margin-top: 8px; }
+.week-chart .bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
+.week-chart .fill { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--accent, #4fd1ff); opacity: .85; }
+.week-chart .num, .week-chart .day { font-size: 11px; opacity: .75; }

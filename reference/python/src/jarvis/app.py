@@ -47,6 +47,7 @@ from .smarthome import SmartHome
 from .patterns import PatternLearner, action_call, describe, run_routines
 from .sysmon import register_sysmon_capabilities
 from .voice.local import create_local_speech
+from .voice.speaker import SpeakerBook
 from .skills import register_assistant_capabilities
 from .timers import Alarm, AlarmScheduler, Notifier, register_timer_capabilities
 from .persona import Persona
@@ -243,13 +244,60 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
         return ", ".join(dict.fromkeys(w for w in words if w))[:600]
 
     tts = _tts(cfg, data_dir)
+    voice_engine = next((e for e in (tts, getattr(tts, "fallback", None)) if hasattr(e, "configure")), None)
+    voice_file = data_dir / "voice.json"
+    if voice_engine is not None:
+        try:  # gewählte Stimme und Tempo vom letzten Mal
+            saved_voice = json.loads(voice_file.read_text(encoding="utf-8"))
+            voice_engine.configure(saved_voice.get("voice"), saved_voice.get("speed"))
+        except (OSError, ValueError, JarvisError):
+            pass
+
+        async def voice_settings(args: dict[str, Any], ctx: InvocationContext) -> Any:
+            from .voice.piper_local import VOICES
+
+            names = [v for v, _ in VOICES]
+            voice = args.get("voice")
+            if args.get("next"):
+                voice = names[(names.index(voice_engine.voice_name) + 1) % len(names)] if voice_engine.voice_name in names else names[0]
+            speed = args.get("speed")
+            if args.get("faster"):
+                speed = voice_engine.length_scale - 0.1
+            if args.get("slower"):
+                speed = voice_engine.length_scale + 0.1
+            if voice or speed is not None:
+                voice_engine.configure(voice, speed)
+                voice_file.write_text(json.dumps({"voice": voice_engine.voice_name, "speed": voice_engine.length_scale}),
+                                      encoding="utf-8")
+            label = dict(VOICES).get(voice_engine.voice_name, voice_engine.voice_name)
+            return {"voice": voice_engine.voice_name, "label": label, "speed": round(voice_engine.length_scale, 2),
+                    "voices": [{"name": n, "label": d} for n, d in VOICES]}
+
+        registry.register(Capability(
+            name="system.voice", domain="system", risk_class="R0", side_effects="reversible",
+            description="Stimme und Sprechtempo von JARVIS: wechseln (voice/next), schneller/langsamer oder Tempo (speed 0,65–1,5).",
+            input_schema={"type": "object", "additionalProperties": False, "properties": {
+                "voice": {"type": "string", "maxLength": 60}, "next": {"type": "boolean"}, "faster": {"type": "boolean"},
+                "slower": {"type": "boolean"}, "speed": {"type": "number", "minimum": 0.65, "maximum": 1.5}}},
+            handler=voice_settings))
+    else:
+        async def no_voice(args: dict[str, Any], ctx: InvocationContext) -> Any:
+            raise JarvisError("JRV-NFD-001", "Keine lokale Piper-Stimme aktiv",
+                              user_message="Stimme und Tempo stelle ich nur mit der lokalen Piper-Stimme um. "
+                                           "Wählen Sie sie im Zahnrad unter „Stimme & Hören“.")
+
+        registry.register(Capability(
+            name="system.voice", domain="system", risk_class="R0", description="Stimme und Sprechtempo von JARVIS.",
+            input_schema={"type": "object"}, handler=no_voice))
     for engine in (tts, getattr(tts, "fallback", None)):
         if hasattr(engine, "warm_up"):
             background.append(engine.warm_up())  # lokale Piper-Stimme laden (beim ersten Start: Download)
     own_whisper = data_dir / "models" / "whisper-jarvis"
     speech = create_local_speech(stt_prompt, str(own_whisper) if (own_whisper / "model.bin").exists() else None)
     clips = ClipStore(data_dir / "voice", enabled=os.environ.get("JARVIS_KEEP_AUDIO", "1") != "0")
+    orchestrator.speakers = SpeakerBook(data_dir / "speakers.json")
     if speech is not None:
+        orchestrator.speakers.source = lambda: getattr(speech, "last_pcm", None)
         speech.recorder = clips.add  # gesprochene Sätze fürs Training der Spracherkennung
     if speech is not None and os.environ.get("JARVIS_STT", "").lower() == "local":
         # Standard ist die Erkennung des Browsers; Whisper lädt sonst erst, wenn jemand „Lokal“ wählt (/v1/audio)

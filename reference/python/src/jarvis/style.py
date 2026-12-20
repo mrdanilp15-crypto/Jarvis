@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.22.0"
+STYLE_VERSION = "2.23.0"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -649,9 +649,9 @@ class PlainStyle:
                 return very_well, f"{verbatim(result['removed'][:1].upper() + result['removed'][1:])} ist von {article} {name} gestrichen."
             return "", f"{verbatim(result.get('wanted', ''))} steht nicht auf {article} {name}."
         if capability == "lists.clear":
-            return very_well, f"{article.capitalize()} {name} ist leer."
+            return very_well, f"Die {name} ist leer."
         if not items:
-            return "", f"{article.capitalize()} {name} ist leer."
+            return "", f"Die {name} ist leer."
         if len(items) == 1:
             return "", f"Auf {article} {name} steht nur {verbatim(items[0])}."
         return "", f"Auf {article} {name} stehen {len(items)} Einträge: {', '.join(verbatim(i) for i in items)}."
@@ -679,6 +679,70 @@ class PlainStyle:
                 return f"{dims} sind {num_de(r['area_m2'], 3)} Quadratmeter."
             return f"{dims} sind {num_de(value, 2)} Kubikmeter, also rund {num_de(round(r['liters']))} Liter."
         return f"Das macht {num_de(value, 4)}."
+
+    def pair_phone_text(self) -> str:
+        return ("Scannen Sie den QR-Code mit der Handykamera. Ihr Handy fragt einmal, ob es der Adresse vertrauen soll – "
+                "bestätigen Sie das. Danach sprechen Sie dort mit mir; Handy und PC müssen im selben WLAN sein.")
+
+    def custom_command_text(self, trigger: str, steps: list[str], known: list[str]) -> str:
+        unknown = [s for s in steps if s not in known]
+        text = f"Angelegt. Ab jetzt startet „{trigger}“ diese Schritte: {_join(steps)}."
+        if unknown:
+            text += f" Nicht sicher verstehe ich: {_join(unknown)} – diese Schritte überspringe ich, bis Sie sie anders formulieren."
+        return text
+
+    def speaker_needs_local(self) -> str:
+        return ("Stimmen erkenne ich nur mit der lokalen Spracherkennung. Stellen Sie im Zahnrad unter "
+                "„Stimme & Hören“ die Erkennung auf „Lokal“ und sprechen Sie mich dann an.")
+
+    def speaker_ask_name(self) -> str:
+        return "Wie heißen Sie? Sagen Sie zum Beispiel „Lerne meine Stimme, ich bin Anna“."
+
+    def speaker_enrolled(self, name: str, count: int | None) -> str:
+        if count is None:
+            return "Der Satz war zu kurz. Sagen Sie es bitte noch einmal, etwas länger."
+        more = " Sagen Sie noch ein paarmal „Das bin ich“, dann erkenne ich Sie sicherer." if count < 5 else ""
+        return f"Notiert: Diese Stimme gehört zu {name} ({count} Probe{'n' if count != 1 else ''}).{more}"
+
+    def speaker_identified(self, name: str | None, has_profiles: bool) -> str:
+        if not has_profiles:
+            return "Ich kenne noch keine Stimmen. Sagen Sie „Lerne meine Stimme, ich bin …“."
+        return f"Das klingt nach {name}." if name else "Die Stimme kann ich gerade niemandem sicher zuordnen."
+
+    def speaker_forgot(self, name: str, ok: bool) -> str:
+        return f"Das Stimmprofil von {name} ist gelöscht." if ok else f"Ein Stimmprofil von {name} kenne ich nicht."
+
+    def recipe_start(self, rec: dict) -> str:
+        n = len(rec.get("ingredients") or [])
+        return (f"{verbatim(rec['title'])}: {n} Zutaten, {len(rec['steps'])} Schritte. "
+                "Sagen Sie „Zutaten“ zum Vorlesen oder „Nächster Schritt“ zum Loslegen.")
+
+    def recipe_ingredients(self, rec: dict) -> str:
+        items = rec.get("ingredients") or []
+        return ("Sie brauchen: " + verbatim("; ".join(items)) + ".") if items else "Die Seite nennt keine Zutatenliste."
+
+    def recipe_step(self, n: int, total: int, step: str, minutes: int | None) -> str:
+        tail = f" Soll ich einen Timer über {minutes} Minuten stellen?" if minutes else ""
+        return f"Schritt {n} von {total}: {verbatim(step)}{tail}"
+
+    def recipe_timer(self, minutes: int, ok: bool) -> str:
+        return f"Timer über {minutes} Minuten läuft. Sagen Sie „Weiter“ für den nächsten Schritt." if ok \
+            else "Den Timer konnte ich nicht stellen."
+
+    def recipe_done(self, title: str, finished: bool = True) -> str:
+        return f"Das war der letzte Schritt von {title}. Guten Appetit!" if finished else f"Rezept {title} beendet."
+
+    def recipe_none(self, query: str) -> str:
+        return f"Ich habe kein brauchbares Rezept für {query} gefunden."
+
+    def parcel_ask(self) -> str:
+        return "Wie lautet die Sendungsnummer? Sagen Sie zum Beispiel: „Wo ist mein DHL-Paket 00340434…“."
+
+    def parcel_opened(self, carrier: str, number: str) -> str:
+        return f"Ich öffne die Sendungsverfolgung von {carrier} für {number}."
+
+    def parcel_link(self, carrier: str, url: str) -> str:
+        return f"Die Sendungsverfolgung von {carrier}: {verbatim(url)}"
 
     def leave_text(self, done: list[str]) -> str:
         sir = f", {self.address}" if getattr(self, "address", None) else ""
@@ -1206,6 +1270,14 @@ class JarvisStyle(PlainStyle):
             return "", self.news_text(result)
         if capability.startswith("lists.") and isinstance(result, dict):
             return self.list_text(capability, result)
+        if capability == "system.voice" and isinstance(result, dict):
+            if not args:
+                return "", "Ich kann so klingen: " + _join([v["label"].split(" – ")[0] for v in result.get("voices", [])]) + \
+                    ". Sagen Sie zum Beispiel „Nimm die Stimme von Kerstin“ oder „Sprich langsamer“."
+            pace = "normal" if abs(result["speed"] - 1) < 0.05 else ("schneller" if result["speed"] < 1 else "langsamer")
+            return very_well, f"Ab jetzt spreche ich als {result['label'].split(' – ')[0]}, Tempo {pace}."
+        if capability == "assistant.week_review" and isinstance(result, dict):
+            return "", self.week_review_text(result)
         if capability == "info.route" and isinstance(result, dict):
             return "", self.route_text(result)
         if capability == "info.calc" and isinstance(result, dict):
@@ -1324,6 +1396,25 @@ class JarvisStyle(PlainStyle):
         elif result.get("weather_note"):
             parts.append(result["weather_note"])
         return " ".join(parts)
+
+    def week_review_text(self, result: dict[str, Any]) -> str:
+        """„Diese Woche: 23 Befehle – am meisten Radio (9×). Der fleißigste Tag war Mittwoch.“ – nur Gezähltes."""
+        days = result.get("days") or {}
+        groups: dict[str, int] = {}
+        per_day: dict[str, int] = {}
+        for day, counts in days.items():
+            per_day[day] = sum(counts.values())
+            for capability, count in counts.items():
+                label = next((name for prefix, name in REVIEW_GROUPS if capability.startswith(prefix)), "sonstige Befehle")
+                groups[label] = groups.get(label, 0) + count
+        total = sum(per_day.values())
+        if not total:
+            return "Diese Woche habe ich noch nichts für Sie erledigt – gezählt wird seit Version 2.16."
+        top = sorted(groups.items(), key=lambda g: -g[1])[:4]
+        busiest = max(per_day.items(), key=lambda d: d[1])[0]
+        weekday = WEEKDAYS[datetime.fromisoformat(busiest).weekday()]
+        return (f"In den letzten 7 Tagen habe ich {total} Aufträge für Sie erledigt: "
+                f"{_join([f'{count} × {label}' for label, count in top])}. Am meisten los war am {weekday}.")
 
     def day_review_text(self, result: dict[str, Any]) -> str:
         """„Heute: 3 Timer, 2 Haus-Befehle, Radio gehört. Morgen: …“ – nur Gezähltes, nichts erfunden."""

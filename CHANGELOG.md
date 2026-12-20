@@ -1,5 +1,17 @@
 # Änderungsprotokoll
 
+## 2.23.0
+
+- **Spiele:** Quiz, Rätsel, „Wer bin ich?“ und Kopfrechnen – sofort, ohne Sprachmodell.
+- **Eigene Sprachbefehle:** „Wenn ich ‚Kinoabend‘ sage, dann Licht aus und spiel Radio“ legt ein Protokoll an.
+- **Handy als Fernbedienung:** „Verbinde mein Handy“ zeigt einen QR-Code (gleiches WLAN).
+- **Paketverfolgung:** „Wo ist mein Paket …?“ erkennt DHL, Hermes, DPD, GLS, UPS und öffnet die Verfolgung.
+- **Wochenrückblick:** „Wie war meine Woche?“ und eine Wochen-Grafik im Gedächtnis-Reiter.
+- **Stimme:** „Sprich langsamer/schneller“, „Wechsel deine Stimme“, „Nimm die Stimme von Kerstin“ (lokale Piper-Stimme).
+- **Rezepte:** „Rezept für Lasagne“ / „Was kann ich mit Nudeln und Tomaten kochen?“ – Zutaten und Schritte zum Vorlesen, Timer-Angebot bei Garzeiten.
+- **Stimmprofile:** „Lerne meine Stimme, ich bin …“, „Wer spricht gerade?“ (nur lokale Erkennung, kein Sicherheitsmerkmal).
+- Fix: „Die Einkaufsliste ist leer“ statt „Der Einkaufsliste …“; Links in Antworten bleiben unverändert.
+
 ## 2.22.0
 - Musik nach Wunsch: „Spiel Musik von Queen“, „Spiel das Lied …“, „Spiel was Ruhiges“, „Spiel Weihnachtslieder“ öffnen passende Musik auf YouTube (Sender bleiben Radio).
 - Kommen und Gehen: „Ich gehe jetzt“ schaltet Radio und Lichter aus und sperrt den PC; „Ich bin wieder da“ begrüßt mit Abwesenheitsdauer und dem, was heute ansteht.

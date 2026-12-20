@@ -22,6 +22,17 @@ log = logging.getLogger(__name__)
 
 VOICES_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0"
 DEFAULT_VOICE = "de_DE-thorsten-high"
+# Deutsche Piper-Stimmen (offizielles Archiv) – Name, Beschreibung
+VOICES = [
+    ("de_DE-thorsten-high", "Thorsten – klar, männlich (Standard)"),
+    ("de_DE-thorsten-medium", "Thorsten – etwas schneller geladen"),
+    ("de_DE-thorsten_emotional-medium", "Thorsten – lebhafter"),
+    ("de_DE-karlsson-low", "Karlsson – tiefer, männlich"),
+    ("de_DE-pavoque-low", "Pavoque – ruhig, männlich"),
+    ("de_DE-kerstin-low", "Kerstin – weiblich"),
+    ("de_DE-ramona-low", "Ramona – weiblich"),
+    ("de_DE-eva_k-x_low", "Eva – weiblich, sehr klein"),
+]
 
 
 def voice_urls(name: str) -> tuple[str, str]:
@@ -41,6 +52,16 @@ class LocalPiperTTS:
         self._voice: Any = None
         self._lock = asyncio.Lock()
         self.state = "idle"  # idle | loading | ready | error
+        self.length_scale = 1.0  # Sprechtempo: < 1 schneller, > 1 langsamer
+
+    def configure(self, voice: str | None = None, speed: float | None = None) -> None:
+        """Stimme wechseln (wird beim nächsten Sprechen geladen) und/oder Tempo setzen (0,7 … 1,4 = schnell … langsam)."""
+        if voice and voice != self.voice_name:
+            if voice not in {v for v, _ in VOICES}:
+                raise JarvisError("JRV-VAL-001", f"Unbekannte Stimme {voice}", user_message="Diese Stimme kenne ich nicht.")
+            self.voice_name, self._voice, self.state = voice, None, "idle"
+        if speed is not None:
+            self.length_scale = min(1.5, max(0.65, float(speed)))
 
     @property
     def model_path(self) -> Path:
@@ -94,9 +115,17 @@ class LocalPiperTTS:
         with wave.open(buffer, "wb") as wav:
             synthesize_wav = getattr(self._voice, "synthesize_wav", None)
             if synthesize_wav is not None:  # piper-tts ≥ 1.3
-                synthesize_wav(text, wav)
+                try:
+                    from piper import SynthesisConfig
+
+                    synthesize_wav(text, wav, syn_config=SynthesisConfig(length_scale=self.length_scale))
+                except (ImportError, TypeError):
+                    synthesize_wav(text, wav)
             else:  # piper-tts 1.2
-                self._voice.synthesize(text, wav)
+                try:
+                    self._voice.synthesize(text, wav, length_scale=self.length_scale)
+                except TypeError:
+                    self._voice.synthesize(text, wav)
         return buffer.getvalue()
 
     async def warm_up(self) -> None:
