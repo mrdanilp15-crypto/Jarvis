@@ -1,5 +1,10 @@
 # Änderungsprotokoll
 
+## 2.21.0
+- Sofortantworten ohne Sprachmodell: „Wie viele Tage bis Weihnachten/Ostern/zum 15.3.?“, „Welche Woche haben wir?“, Münze, Würfel, Zufallszahl, Weltuhr („Wie spät ist es in New York?“) und Witze.
+- „Mach den PC leiser/lauter“ wird erkannt.
+- Kleinigkeiten: „Auf der Einkaufsliste steht nur Milch.“ statt „1 Einträge“, Einheiten groß („5 Meilen sind 8,05 Kilometer“).
+
 ## 2.20.1
 - „Öffne Hegeprint“: Bei Namen nimmt JARVIS den Treffer, dessen Adresse zum Namen passt (hegeprint.de statt hege-shop.de). Passt keiner sicher, öffnet er die Suchergebnisse statt einer falschen Seite.
 

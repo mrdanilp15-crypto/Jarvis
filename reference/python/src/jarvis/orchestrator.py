@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from .calc import volume
+from .extras import extra_answer
 from .context import ContextBuilder, Situation
 from .errors import JarvisError
 from .events import CloudEvent, EventBus, new_id
@@ -502,6 +503,8 @@ class Orchestrator:
                 return self._fast_path_result(record, {"title": item.get("title")})
 
         # 2) Intent-Erkennung: Gesprächs-Intents und Befehle deterministisch, ohne LLM
+        if (extra := extra_answer(req.text, situation.now)) is not None:  # Countdown, Würfel, Weltuhr, Witz …
+            return TurnResult(extra, route="fast_path")
         intent = conversation_intent(req.text)
         match = (self.fast_path.match(req.text, default_area=req.principal.area, now=situation.now)
                  if self.fast_path else None)

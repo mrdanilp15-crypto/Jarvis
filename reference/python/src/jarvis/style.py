@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.20.1"
+STYLE_VERSION = "2.21.0"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -314,6 +314,11 @@ def second_person(text: str) -> str:
         out = re.sub(pattern, repl, out, count=1 if pattern.startswith("\\bich") else 0, flags=re.I)
     out = re.sub(r"^ihr\b", "Ihr", out)
     return out[:1].upper() + out[1:]
+
+
+def unit_de(unit: str) -> str:
+    """„meilen“ → „Meilen“, „grad celsius“ → „Grad Celsius“; Kürzel („km“, „kg“) bleiben."""
+    return " ".join(w[:1].upper() + w[1:] if len(w) > 3 and w.isalpha() else w for w in str(unit).split())
 
 
 def _join(parts: list[str]) -> str:
@@ -647,6 +652,8 @@ class PlainStyle:
             return very_well, f"{article.capitalize()} {name} ist leer."
         if not items:
             return "", f"{article.capitalize()} {name} ist leer."
+        if len(items) == 1:
+            return "", f"Auf {article} {name} steht nur {verbatim(items[0])}."
         return "", f"Auf {article} {name} stehen {len(items)} Einträge: {', '.join(verbatim(i) for i in items)}."
 
     def calc_text(self, r: dict[str, Any]) -> str:
@@ -658,7 +665,7 @@ class PlainStyle:
             when = f" (Kurs vom {day[8:10]}.{day[5:7]}.)" if len(day) == 10 else ""
             return f"{num_de(r['amount'])} {r['from']} sind rund {num_de(value)} {r['to']}{when}."
         if r.get("mode") == "convert":
-            return f"{num_de(r['amount'])} {r['from']} sind {num_de(value)} {r['to']}."
+            return f"{num_de(r['amount'])} {unit_de(r['from'])} sind {num_de(value)} {unit_de(r['to'])}."
         if r.get("mode") == "volume":
             dims = " mal ".join(f"{num_de(d)} {r.get('unit', 'mm')}" for d in r["dims"])
             if r.get("needs_bottom"):

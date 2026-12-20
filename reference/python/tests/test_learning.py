@@ -86,7 +86,7 @@ def test_facts_are_remembered_and_history_seeds_new_sessions(orchestrator, situa
     assert result.text == "Notiert, Sir: Sie wohnen in Memmingen."
     assert [i.content for i in asyncio.run(service.everything(user_id="alex"))] == ["Ich wohne in Memmingen"]
     llm = ScriptedProvider([say("Gern.")])
-    asyncio.run(orc.handle_turn(TurnRequest("Erzähl einen Witz", "neue-sitzung", ALEX), provider=llm, situation=situation))
+    asyncio.run(orc.handle_turn(TurnRequest("Erzähl mir was über Bienen", "neue-sitzung", ALEX), provider=llm, situation=situation))
     seen = [getattr(t, "text", "") for t in llm.requests[0]["transcript"]]
     assert "Ich wohne in Memmingen" in seen
 
