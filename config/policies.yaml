@@ -88,3 +88,9 @@ rules:
     effect: confirm
     method: app
     reason: "Geräte bei Abwesenheit einschalten"
+
+  - id: pc.tidy_downloads
+    match: { capability: "pc.tidy_downloads" }
+    effect: confirm
+    method: voice
+    reason: "Dateien verschieben nur nach einem Ja"

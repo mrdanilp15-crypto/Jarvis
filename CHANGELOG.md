@@ -1,5 +1,16 @@
 # Änderungsprotokoll
 
+## 2.25.0
+
+- **Von sich aus Bescheid sagen:** ca. 30 Minuten vor Terminen, kurz vor Regen und bei fast voller Festplatte – jede Meldung nur einmal, Ruhezeit 22–7 Uhr. „Sag mir nicht mehr von selbst Bescheid“ / „Hinweise an“; `JARVIS_PROACTIVE=0`.
+- **Gesprächsgedächtnis über Tage:** „Wann habe ich zuletzt die Reifen gewechselt?“, „Was hatte ich dir über das Auto erzählt?“ – erst Wortsuche, dann nach Bedeutung (Embedding-Modell, Vektoren werden gespeichert).
+- **Dokumente:** PDF, Word oder Text ins Fenster ziehen oder über den Bild-Knopf wählen – JARVIS fasst zusammen und beantwortet Fragen dazu; eine Kopie landet im Wissensordner. „Schließ das Dokument“.
+- **Mail-Antwort und WhatsApp:** nach dem Vorlesen „Antworte: …“ öffnet einen Antwort-Entwurf; „Schreib per WhatsApp: …“ öffnet WhatsApp mit dem Text (Kontakt wählt man selbst).
+- **PC-Automatik:** „Räum meinen Download-Ordner auf“ (nach Ja; nur verschieben, nie löschen), „Mach ein Backup von meinen Fotos“ (Kopie nach JARVIS-Backup). PC-Agent 2.25.0.
+- **Stimmung:** aus der Wortwahl („Ich bin total gestresst“) – kürzere, ruhigere Antworten, einmal am Tag ein Angebot für ruhige Musik. `JARVIS_MOOD=0`.
+- **Türklingel und Kamera:** Klingel bzw. Bewegung an der Tür aus Home Assistant meldet JARVIS mit Kamerabild; „Zeig mir die Kamera“, „Wer ist vor der Tür?“.
+- **Eigenes Weckwort:** „Reagiere ab jetzt auch auf Friday“ – lokal über Whisper und in der Browser-Erkennung.
+
 ## 2.24.0 – besser lernen
 
 - **Nächtliches Nachdenken:** gegen 2:30 Uhr liest das Sprachmodell die Gespräche des Tages und schreibt Lehren auf (Vorlieben, Wortwahl, eigene Fehler). Sie fließen in jede Antwort ein. Auf Zuruf: „Denk über heute nach“. Abschalten: `JARVIS_REFLECT=0`.

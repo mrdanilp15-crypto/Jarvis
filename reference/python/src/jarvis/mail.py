@@ -102,8 +102,9 @@ class MailReader:
                 raise JarvisError("JRV-NFD-001", f"Mail {uid} nicht gefunden",
                                   user_message="Diese E-Mail finde ich nicht mehr.")
             message = email.message_from_bytes(raw, policy=email.policy.default)
-            return {"id": uid, "from": _sender(message), "subject": str(message.get("Subject", "")).strip(),
-                    "date": _date(message), "text": plain_text(message)}
+            pairs = getaddresses([str(message.get("From", ""))])
+            return {"id": uid, "from": _sender(message), "address": pairs[0][1] if pairs else "",
+                    "subject": str(message.get("Subject", "")).strip(), "date": _date(message), "text": plain_text(message)}
         finally:
             imap.logout()
 

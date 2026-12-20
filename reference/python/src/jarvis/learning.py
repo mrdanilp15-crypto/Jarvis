@@ -108,16 +108,50 @@ class History:
                                     (*params, limit)).fetchall()
         return [(a[:16].replace("T", " "), s, r) for a, s, r in rows]
 
+    async def semantic(self, actor: str, query: str, embed: Any, *, limit: int = 3, scan: int = 3000,
+                       max_new: int = 256, min_score: float = 0.5) -> list[tuple[str, str, str]]:
+        """Verlauf nach Bedeutung durchsuchen („Was hatte ich über das Auto erzählt?“ findet „Der Golf muss zum TÜV“).
+        Vektoren werden einmal berechnet und gespeichert; pro Anfrage höchstens max_new neue."""
+        with self._lock:
+            self._db.execute("CREATE TABLE IF NOT EXISTS emb (id INTEGER PRIMARY KEY, vec TEXT NOT NULL)")
+            rows = self._db.execute("SELECT t.rowid, t.at, t.said, t.reply, e.vec FROM turns t LEFT JOIN emb e ON e.id = t.rowid "
+                                    "WHERE t.actor = ? ORDER BY t.at DESC LIMIT ?", (actor, scan)).fetchall()
+        missing = [r for r in rows if r[4] is None][:max_new]
+        for start in range(0, len(missing), 64):
+            part = missing[start:start + 64]
+            vectors = await embed([f"{r[2]} {r[3][:300]}" for r in part])
+            with self._lock:
+                self._db.executemany("INSERT OR REPLACE INTO emb (id, vec) VALUES (?, ?)",
+                                     [(r[0], json.dumps([round(v, 5) for v in vec])) for r, vec in zip(part, vectors)])
+                self._db.commit()
+        [qvec] = await embed([query])
+        with self._lock:
+            known = dict(self._db.execute("SELECT id, vec FROM emb").fetchall())
+
+        def cos(a: list[float], b: list[float]) -> float:
+            dot = sum(x * y for x, y in zip(a, b))
+            na, nb = sum(x * x for x in a) ** 0.5, sum(y * y for y in b) ** 0.5
+            return dot / (na * nb) if na and nb else 0.0
+
+        scored = [(cos(qvec, json.loads(known[r[0]])), r) for r in rows if r[0] in known]
+        scored.sort(key=lambda t: t[0], reverse=True)
+        return [(r[1][:16].replace("T", " "), r[2], r[3]) for score, r in scored[:limit] if score >= min_score]
+
     def close(self) -> None:
         self._db.close()
 
 
-def register_learning_capabilities(registry: Any, history: History) -> None:
+def register_learning_capabilities(registry: Any, history: History, embed: Any = None) -> None:
     from .tools import Capability, InvocationContext
 
     async def recall(args: dict[str, Any], ctx: InvocationContext) -> Any:
         if args.get("query"):
             found = history.search(ctx.actor, args["query"])
+            if not found and embed is not None:
+                try:
+                    found = await history.semantic(ctx.actor, args["query"], embed)
+                except Exception:  # Embedding-Modell nicht erreichbar: bei der Wortsuche bleiben
+                    found = []
             return {"query": args["query"], "turns": [{"at": a, "said": s, "reply": r} for a, s, r in found]}
         day = args.get("day", "today")
         target = date.today() - timedelta(days=1 if day == "yesterday" else 0)

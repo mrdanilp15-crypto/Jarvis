@@ -34,6 +34,16 @@ FRAME = 480  # 30 ms
 WAKE_WORD = re.compile(
     r"^\W*(?:(?:hey|hallo|ok|okay|he)\W+)?(?:jarvis|jarwis|javis|jervis|jarves|jarviz|jarvice|charvis|garvis|"
     r"dschawis|dschavis|tschawis|jarvas|travis)\b[\s,.:;!?-]*", re.I)
+EXTRA_WAKE: list[str] = []  # eigene Weckwörter („Reagiere auch auf Friday“) – werden über Whisper erkannt
+
+
+def wake_match(text: str) -> re.Match[str] | None:
+    if match := WAKE_WORD.match(text):
+        return match
+    if not EXTRA_WAKE:
+        return None
+    names = "|".join(re.escape(n) for n in EXTRA_WAKE)
+    return re.match(rf"^\W*(?:(?:hey|hallo|ok|okay|he)\W+)?(?:{names})\b[\s,.:;!?-]*", text, re.I)
 
 
 class Transcriber(Protocol):
@@ -319,10 +329,11 @@ class AudioSession:
             return [{"type": "error", "message": f"Die lokale Spracherkennung ist ausgefallen: {exc}"}]
         text = re.sub(r"\s+", " ", text)
         if mode == "listen":
-            command = WAKE_WORD.sub("", text).strip(" ,.")
+            found = wake_match(text)
+            command = (text[found.end():] if found else text).strip(" ,.")
             self.set_mode("idle")
             return [{"type": "transcript", "text": command}] if re.search(r"\w{2,}", command) else [{"type": "nothing"}]
-        if not (match := WAKE_WORD.match(text)):
+        if not (match := wake_match(text)):
             return [{"type": "heard", "text": text}] if text else []
         command = text[match.end():].strip(" ,.")
         score = snr_db(audio, self.segmenter.noise)  # Abstimmung zwischen mehreren Geräten (rooms.WakeArbiter)

@@ -1438,6 +1438,8 @@
     else if (result.card?.type === "vision") vision.capture(result.card.question);
     else if (result.card?.type === "download") saveFile(result.card.filename, result.card.text);
     else if (result.card?.type === "pair_phone") pairPhone();
+    else if (result.card?.type === "camera") showCamera(result.card.entity);
+    else if (result.card?.type === "wake_name") learned.addName(result.card.name);
     else if (mailShown) { mailShown = null; cards.remove("mail"); }  // Entwurf abgebrochen: anderer Wunsch
     const researched = result.route === "research" || result.route?.endsWith(":research");
     const web = actions.find((a) => a.capability === "web.search" && a.status === "succeeded");
@@ -2250,6 +2252,12 @@
       return "learned";
     },
     reset() { this.words = []; store.set("wakeWords", []); },
+    addName(name) {  // eigenes Weckwort vom Server („Reagiere auch auf Friday“) – ohne die Prüfungen oben
+      const word = String(name || "").toLowerCase().trim();
+      if (word.length < 4 || this.words.includes(word)) return;
+      this.words = [...this.words, word].slice(-12);
+      store.set("wakeWords", this.words);
+    },
   };
 
   // Chrome ab 2025: „Jarvis“ als erwartetes Wort vorgeben (Contextual Biasing) – wo nicht unterstützt, ohne weiter
@@ -2975,6 +2983,21 @@
     setTimeout(tick, 1500);
   }
 
+  async function showCamera(entity) {
+    const card = el("section", "card vision");
+    const img = el("img");
+    img.alt = "Kamerabild";
+    const text = el("div");
+    text.append(el("p", "kicker", `Kamera · ${entity.replace(/^camera\./, "").replace(/_/g, " ")}`), el("p", "answer", "Bild wird geladen …"));
+    card.append(img, text);
+    cards.show("camera", card, 90000);
+    try {
+      const { image } = await api("GET", `/v1/home/camera/${encodeURIComponent(entity)}`);
+      img.src = image;
+      text.querySelector(".answer").textContent = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " Uhr";
+    } catch (err) { text.querySelector(".answer").textContent = err.message; }
+  }
+
   function onNotification(message) {
     const text = (message.text || "").trim();
     if (!text) return;
@@ -2983,6 +3006,7 @@
     item.classList.add("notice");
     flash("alert");
     if (message.kind === "timer" && message.id) timers.done(message.id);
+    if (message.camera) showCamera(message.camera);
     if (message.card?.type === "protocol") showProtocol(message.card);
     if (settings.speak && !turn?.muted) {
       if (!tts.busy && !turn) wake.stop();
@@ -2994,7 +3018,7 @@
     }
   }
   const NOTICE_LABELS = { timer: "Timer", reminder: "Erinnerung", event: "Termin", suggestion: "Vorschlag",
-    announcement: "Durchsage", watch: "Beobachter", protocol: "Protokoll" };
+    announcement: "Durchsage", watch: "Beobachter", protocol: "Protokoll", door: "Tür", proactive: "Hinweis" };
 
   function onServerError(problem) {
     const text = problem.user_message || problem.detail || problem.title || "Unbekannter Fehler";
@@ -3842,11 +3866,48 @@
     if (q) addMessage("user", q, `SIE · ${timeNow()}`);
     return q;
   };
+  // Dokumente (PDF, Word, Text): lokal lesen lassen, zusammenfassen, Fragen dazu beantworten
+  const DOC_TYPES = /\.(pdf|docx|txt|md|csv|log)$/i;
+  const docs = {
+    busy: false,
+    async upload(file, question) {
+      if (this.busy) return;
+      if (file.size > 10_000_000) { addSystem("Das Dokument ist zu groß (höchstens 10 MB).", true); return; }
+      this.busy = true;
+      if (!tts.busy) setState("thinking", `Ich lese ${file.name} …`);
+      addSystem(`📄 ${file.name} wird gelesen …`);
+      try {
+        const data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Datei nicht lesbar"));
+          reader.readAsDataURL(file);
+        });
+        const result = await api("POST", `/v1/conversations/${encodeURIComponent(sessionId)}/document`,
+                                 { name: file.name, data, question: question || null });
+        addMessage("jarvis", result.text, `JARVIS · ${timeNow()} · 📄 ${result.document?.name || file.name}`);
+        tts.speak(result.text);
+        flash("found");
+      } catch (err) {
+        addSystem(err.message, true);
+        flash("error");
+      } finally {
+        this.busy = false;
+        if (state === "thinking" && !turn) setState("idle");
+      }
+    },
+  };
+  const takeFile = (file) => {
+    if (!file) return false;
+    if (file.type.startsWith("image/")) { vision.fromBlob(file, imageQuestion()); return true; }
+    if (DOC_TYPES.test(file.name)) { docs.upload(file, imageQuestion()); return true; }
+    addSystem("Diesen Dateityp kann ich nicht lesen – Bilder, PDF, Word und Text gehen.", true);
+    return true;
+  };
   const imgFile = $("#img-file");
   $("#img-btn")?.addEventListener("click", () => imgFile?.click());
   imgFile?.addEventListener("change", () => {
-    const file = imgFile.files?.[0];
-    if (file) vision.fromBlob(file, imageQuestion());
+    takeFile(imgFile.files?.[0]);
     imgFile.value = "";
   });
   document.addEventListener("paste", (event) => {
@@ -3856,13 +3917,13 @@
     vision.fromBlob(item.getAsFile(), imageQuestion());
   });
   document.addEventListener("dragover", (event) => {
-    if ([...(event.dataTransfer?.items || [])].some((i) => i.type.startsWith("image/"))) event.preventDefault();
+    if ([...(event.dataTransfer?.items || [])].some((i) => i.kind === "file")) event.preventDefault();
   });
   document.addEventListener("drop", (event) => {
-    const file = [...(event.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/"));
+    const file = [...(event.dataTransfer?.files || [])][0];
     if (!file) return;
     event.preventDefault();
-    vision.fromBlob(file, imageQuestion());
+    takeFile(file);
   });
 
   els.form.addEventListener("submit", (event) => {

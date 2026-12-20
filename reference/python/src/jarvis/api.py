@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import contextlib
 import html
 import json
@@ -202,6 +203,13 @@ class MessageIn(BaseModel):
     mode: Literal["normal", "night", "away", "guest", "party", "vacation"] = "normal"
     channel: Literal["app", "desktop", "web", "api"] = "app"
     location: str | None = Field(default=None, max_length=100)
+
+
+class DocumentIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    data: str = Field(min_length=4, max_length=14_000_000, description="Dateiinhalt als Base64 (PDF, DOCX, TXT, MD, CSV)")
+    question: str | None = Field(default=None, max_length=2000)
+    keep: bool = Field(default=True, description="Kopie in den Wissensordner legen (später durchsuchbar)")
 
 
 class SpeechIn(BaseModel):
@@ -586,6 +594,59 @@ def create_app(container: Container) -> FastAPI:
             channel=body.channel, location=body.location,
         )
         return turn_to_json(result)
+
+    @app.get("/v1/home/camera/{entity_id}", tags=["Smart Home"])
+    async def camera_image(entity_id: str, who: Principal = Depends(principal)) -> dict:
+        """Standbild einer Home-Assistant-Kamera als Data-URL (für die Oberfläche)."""
+        import base64
+
+        if container.smarthome is None:
+            raise JarvisError("JRV-NFD-001", "Smart Home nicht eingerichtet")
+        image = await container.smarthome.camera_snapshot(entity_id)
+        return {"entity_id": entity_id, "image": "data:image/jpeg;base64," + base64.b64encode(image).decode()}
+
+    @app.post("/v1/conversations/{conversation_id}/document")
+    async def post_document(conversation_id: str, body: DocumentIn, who: Principal = Depends(principal)) -> dict:
+        """Dokument hochladen (PDF, Word, Text): JARVIS liest es lokal, fasst es zusammen und beantwortet Fragen dazu."""
+        import base64
+        import tempfile
+
+        from .userdocs import SUFFIXES, knowledge_folder, read_text
+
+        name = Path(body.name).name
+        suffix = Path(name).suffix.lower()
+        if suffix not in SUFFIXES:
+            raise JarvisError("JRV-VAL-002", f"Dateityp {suffix} nicht unterstützt",
+                              user_message="Ich lese PDF, Word (.docx) und Textdateien.")
+        try:
+            raw = base64.b64decode(body.data.split(",", 1)[-1], validate=False)
+        except ValueError as exc:
+            raise JarvisError("JRV-VAL-002", "Datei nicht lesbar", user_message="Die Datei kam nicht vollständig an.") from exc
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / f"upload{suffix}"
+            path.write_bytes(raw)
+            try:
+                text = await asyncio.to_thread(read_text, path)
+            except JarvisError:
+                raise
+            except Exception as exc:
+                raise JarvisError("JRV-VAL-002", f"Dokument nicht lesbar: {exc}",
+                                  user_message="Aus diesem Dokument bekomme ich keinen Text heraus.") from exc
+        text = re.sub(r"[ \t]+", " ", text).strip()
+        if len(text) < 20:
+            raise JarvisError("JRV-VAL-002", "Kein Text im Dokument",
+                              user_message="In dem Dokument steht kein lesbarer Text – vielleicht ist es ein Scan.")
+        if body.keep:
+            try:
+                folder = knowledge_folder()
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_bytes(raw)
+            except OSError:
+                pass
+        container.orchestrator.attach_document(conversation_id, name, text)
+        question = body.question or "Fasse das Dokument in drei, vier Sätzen zusammen: worum geht es, was ist wichtig?"
+        result = await container.run_turn(TurnRequest(text=question, session_id=conversation_id, principal=who), channel="app")
+        return {**turn_to_json(result), "document": {"name": name, "characters": len(text)}}
 
     @app.post("/v1/tts", response_class=Response, responses={200: {"content": {"audio/wav": {}}}})
     async def tts(body: SpeechIn, who: Principal = Depends(principal)) -> Response:

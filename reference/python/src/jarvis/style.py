@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.24.0"
+STYLE_VERSION = "2.25.0"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -691,6 +691,49 @@ class PlainStyle:
             text += f" Nicht sicher verstehe ich: {_join(unknown)} – diese Schritte überspringe ich, bis Sie sie anders formulieren."
         return text
 
+    def wake_name_set(self, name: str) -> str:
+        return (f"Gut – ab jetzt reagiere ich auch auf „{verbatim(name)}“. Sagen Sie es deutlich am Satzanfang, "
+                f"zum Beispiel „{verbatim(name)}, wie spät ist es?“. „Jarvis“ funktioniert weiterhin.")
+
+    def wake_name_rejected(self) -> str:
+        return "Das Wort ist als Weckwort zu kurz oder zu gewöhnlich. Nehmen Sie einen Namen mit mindestens vier Buchstaben."
+
+    def calm_offer(self, mood: str) -> str:
+        return "Soll ich etwas Ruhiges spielen – Klassik Radio?" if mood != "tired" else "Soll ich leise Klassik Radio anmachen?"
+
+    def proactive_switched(self, on: bool) -> str:
+        return ("Gut, ich sage wieder von selbst Bescheid – bei Terminen, Regen und vollem Speicher. Nachts bleibe ich still."
+                if on else "Verstanden, ich melde mich nur noch, wenn Sie mich ansprechen.")
+
+    def no_camera(self) -> str:
+        return "Eine Kamera ist nicht verbunden. Kameras übernehme ich aus Home Assistant."
+
+    def camera_shown(self) -> str:
+        return "Hier ist das aktuelle Kamerabild."
+
+    def document_closed(self) -> str:
+        return "Das Dokument ist beiseitegelegt."
+
+    def past_talk(self, topic: str, rows: list[tuple[str, str, str]]) -> str:
+        if not rows:
+            return f"Zu „{verbatim(topic)}“ finde ich in unseren Gesprächen nichts."
+        parts = []
+        for at, said, _ in rows[:3]:
+            day = f"{at[8:10]}.{at[5:7]}." if len(at) >= 10 and at[4] == "-" else at
+            parts.append(f"„{verbatim(said[:160])}“ (am {day})")
+        return "Dazu haben Sie gesagt: " + "; ".join(parts) + "."
+
+    def mail_reply(self, sender: str, ok: bool) -> str:
+        if not ok:
+            return "Den Antwort-Entwurf konnte ich nicht öffnen."
+        return f"Der Antwort-Entwurf an {verbatim(sender) or 'den Absender'} ist offen. Abschicken müssen Sie selbst."
+
+    def whatsapp_opened(self, who: str | None, ok: bool) -> str:
+        if not ok:
+            return "WhatsApp konnte ich nicht öffnen. Ist die WhatsApp-App installiert?"
+        target = f" {verbatim(who)}" if who else " den Kontakt"
+        return f"WhatsApp ist offen, der Text steht drin. Wählen Sie{target} aus und tippen Sie auf Senden."
+
     def clarify_ask(self, options: list[str]) -> str:
         if len(options) == 1:
             return f"Meinten Sie „{verbatim(options[0])}“?"
@@ -1307,6 +1350,15 @@ class JarvisStyle(PlainStyle):
             return "", self.news_text(result)
         if capability.startswith("lists.") and isinstance(result, dict):
             return self.list_text(capability, result)
+        if capability == "pc.tidy_downloads" and isinstance(result, dict):
+            moved = {k: v for k, v in (result.get("moved") or {}).items() if v}
+            if not moved:
+                return "", "Im Download-Ordner liegt nichts zum Sortieren."
+            parts = [f"{v} nach {k}" for k, v in moved.items()]
+            return very_well, f"Aufgeräumt: {_join(parts)}. Gelöscht wurde nichts."
+        if capability == "pc.backup_folder" and isinstance(result, dict):
+            return very_well, (f"Gesichert: {result.get('files', 0)} Dateien ({format_number(result.get('megabytes', 0))} MB) "
+                               f"in {verbatim(result.get('target', 'JARVIS-Backup'))}.")
         if capability == "system.voice" and isinstance(result, dict):
             if not args:
                 return "", "Ich kann so klingen: " + _join([v["label"].split(" – ")[0] for v in result.get("voices", [])]) + \
@@ -1475,6 +1527,8 @@ class JarvisStyle(PlainStyle):
             question = f"Soll ich {entity_label(arguments.get('entity_id', 'lock.tuer'))} {verb}?"
         elif name == "home.set_climate" and arguments.get("temperature") is not None:
             question = f"Soll ich die Heizung auf {format_number(arguments['temperature'])} Grad stellen?"
+        elif name == "pc.tidy_downloads":
+            question = "Soll ich den Download-Ordner aufräumen? Ich verschiebe die Dateien nur in Unterordner, gelöscht wird nichts."
         elif name == "pc.open_url":
             host = (urlsplit(str(arguments.get("url", ""))).hostname or "die Seite").removeprefix("www.")
             question = f"Soll ich {host} öffnen?"

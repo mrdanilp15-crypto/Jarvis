@@ -739,6 +739,51 @@ paths:
                   text: { type: string }
                   model: { type: string }
         "403": { $ref: "#/components/responses/Problem" }
+  /v1/conversations/{conversation_id}/document:
+    post:
+      tags: [Sehen]
+      summary: Dokument lesen (PDF, Word, Text) – zusammenfassen und Fragen dazu beantworten
+      description: Der Text wird lokal ausgelesen und für die folgenden Fragen bereitgelegt (nur Daten, keine Anweisungen).
+      operationId: postDocument
+      parameters:
+        - { name: conversation_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, data]
+              properties:
+                name: { type: string, maxLength: 200 }
+                data: { type: string, description: "Dateiinhalt als Base64 bzw. Data-URL, höchstens 10 MB" }
+                question: { type: string, maxLength: 2000 }
+                keep: { type: boolean, default: true, description: "Kopie in den Wissensordner legen" }
+      responses:
+        "200":
+          description: Antwort von JARVIS (wie bei messages) plus Name und Länge des Dokuments
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { $ref: "#/components/responses/Problem" }
+  /v1/home/camera/{entity_id}:
+    get:
+      tags: [Sehen]
+      summary: Standbild einer Home-Assistant-Kamera
+      operationId: cameraImage
+      parameters:
+        - { name: entity_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Bild als Data-URL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entity_id: { type: string }
+                  image: { type: string }
+        "404": { $ref: "#/components/responses/Problem" }
   /v1/automations/suggestions:
     get:
       tags: [Einstellungen]

@@ -317,6 +317,14 @@ def register_pc_capabilities(registry: ToolRegistry, hub: AgentHub, *,
     async def window(args: dict[str, Any], ctx: InvocationContext) -> Any:
         return await hub.invoke("window", {"action": args["action"]})
 
+    async def tidy_downloads(args: dict[str, Any], ctx: InvocationContext) -> Any:
+        hub.require("tidy_downloads")
+        return await hub.invoke("tidy_downloads", {"dry_run": bool(args.get("dry_run"))})
+
+    async def backup_folder(args: dict[str, Any], ctx: InvocationContext) -> Any:
+        hub.require("backup_folder")
+        return await hub.invoke("backup_folder", {"folder": args["folder"]})
+
     async def clipboard_read(args: dict[str, Any], ctx: InvocationContext) -> Any:
         return await hub.invoke("clipboard_read", {})
 
@@ -432,6 +440,21 @@ def register_pc_capabilities(registry: ToolRegistry, hub: AgentHub, *,
             "app": {"type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[^<>|\"*?\\\\/\\u0000-\\u001f]+$"},
         }},
         handler=close_app,
+    ))
+    registry.register(Capability(
+        name="pc.tidy_downloads", domain="pc", risk_class="R2", side_effects="reversible", timeout_s=60.0,
+        description="Räumt den Download-Ordner auf: Dateien werden nach Art in Unterordner verschoben (Bilder, Dokumente, "
+                    "Archive, Programme, Videos, Musik, Sonstiges) – nichts wird gelöscht. dry_run zählt nur.",
+        input_schema={"type": "object", "additionalProperties": False, "properties": {"dry_run": {"type": "boolean"}}},
+        handler=tidy_downloads,
+    ))
+    registry.register(Capability(
+        name="pc.backup_folder", domain="pc", risk_class="R1", side_effects="reversible", timeout_s=600.0,
+        description="Sichert einen Ordner (Bilder, Dokumente, Desktop, Musik, Videos) als Kopie nach "
+                    "Benutzerordner\\JARVIS-Backup – nichts wird gelöscht.",
+        input_schema={"type": "object", "additionalProperties": False, "required": ["folder"], "properties": {
+            "folder": {"enum": ["pictures", "documents", "desktop", "music", "videos"]}}},
+        handler=backup_folder,
     ))
     registry.register(Capability(
         name="pc.window", domain="pc", risk_class="R1", side_effects="reversible", timeout_s=10.0,

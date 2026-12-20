@@ -70,6 +70,33 @@ def clarify_choice(text: str, options: list[str]) -> str | None | bool:
     return None
 
 
+MOODS = [
+    ("stressed", re.compile(r"(?i)\b(?:gestresst|stress|überfordert|hektisch|keine zeit|unter druck|nervt mich|genervt|"
+                            r"am ende|zu viel)\b")),
+    ("tired", re.compile(r"(?i)\b(?:müde|kaputt|erschöpft|fertig mit der welt|platt|k\.?o\.?|übermüdet|schlecht geschlafen)\b")),
+    ("sad", re.compile(r"(?i)\b(?:traurig|schlecht drauf|mies drauf|deprimiert|einsam|niedergeschlagen|geht mir (?:nicht so |)schlecht)\b")),
+    ("angry", re.compile(r"(?i)\b(?:wütend|sauer|scheiße|scheiss|verdammt|kotzt mich an|mist)\b")),
+    ("happy", re.compile(r"(?i)\b(?:super gelaunt|gut drauf|freue mich|glücklich|geschafft|juhu|endlich wochenende)\b")),
+]
+MOOD_HINTS = {
+    "stressed": "(Stimmung) Der Nutzer wirkt gestresst: antworte besonders kurz, ruhig und ohne Rückfragen.",
+    "tired": "(Stimmung) Der Nutzer wirkt müde: antworte kurz und sanft.",
+    "sad": "(Stimmung) Der Nutzer wirkt niedergeschlagen: antworte freundlich und behutsam, ohne Ratschläge aufzudrängen.",
+    "angry": "(Stimmung) Der Nutzer ist verärgert: bleib sachlich, kurz und lösungsorientiert, ohne Floskeln.",
+    "happy": "(Stimmung) Der Nutzer ist gut gelaunt: du darfst etwas lockerer antworten.",
+}
+
+
+def detect_mood(text: str) -> str | None:
+    """Grobe Stimmung aus der Wortwahl (nicht aus dem Tonfall) – nur bei Aussagen über sich selbst."""
+    low = text.lower()
+    if not re.search(r"\b(?:ich|mir|mich|bin|hab|habe)\b", low) and not re.search(r"(?i)\b(?:scheiße|verdammt|mist)\b", low):
+        return None
+    if re.search(r"\b(?:nicht|kein|keine)\s+(?:mehr\s+)?(?:gestresst|müde|traurig|sauer|wütend)\b", low):
+        return None
+    return next((mood for mood, pattern in MOODS if pattern.search(low)), None)
+
+
 def daypart(at: datetime) -> str:
     h = at.hour
     return "morgens" if 5 <= h < 11 else "mittags" if h < 14 else "nachmittags" if h < 18 else "abends" if h < 23 else "nachts"

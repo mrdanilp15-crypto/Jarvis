@@ -93,6 +93,29 @@ class SmartHome:
         except (OSError, ValueError):
             return {}
 
+    def cameras(self) -> list[str]:
+        client = getattr(self, "client", None)
+        try:
+            return [s["entity_id"] for s in client.states() if s.get("entity_id", "").startswith("camera.")] if client else []
+        except Exception:
+            return []
+
+    async def camera_snapshot(self, entity_id: str) -> bytes:
+        """Standbild einer Kamera aus Home Assistant (camera_proxy)."""
+        import httpx
+
+        creds = self.credentials()
+        if creds is None or not entity_id.startswith("camera."):
+            raise JarvisError("JRV-NFD-001", "Keine Kamera", user_message="Eine Kamera aus Home Assistant ist nicht verbunden.")
+        url, token, _ = creds
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(f"{http_url(url)}/api/camera_proxy/{entity_id}",
+                                        headers={"Authorization": f"Bearer {token}"})
+        if response.status_code >= 400:
+            raise JarvisError("JRV-INT-001", f"Kamera: HTTP {response.status_code}",
+                              user_message="Das Kamerabild ist gerade nicht abrufbar.")
+        return response.content
+
     def credentials(self) -> tuple[str, str, str] | None:
         """(Adresse, Token, Quelle) – gespeichert aus der Oberfläche hat Vorrang vor deploy/.env."""
         saved = self._saved()

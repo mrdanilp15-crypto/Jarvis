@@ -756,8 +756,21 @@ _VOICE_NAMES = {"thorsten": "de_DE-thorsten-high", "karlsson": "de_DE-karlsson-l
                 "kerstin": "de_DE-kerstin-low", "ramona": "de_DE-ramona-low", "eva": "de_DE-eva_k-x_low"}
 
 
+TIDY = re.compile(r"^(?:räum|räume|sortier|sortiere|mach)(?: bitte| mal)* (?:meinen |den |meine |die )?(?:download|downloads)"
+                  r"(?:-| )?(?:ordner)?(?: auf| sauber| ordentlich)?$|^(?:download|downloads)(?:-| )?ordner aufräumen$")
+FOLDER_BACKUP = re.compile(r"^(?:mach|mache|erstell|erstelle|leg)(?: bitte| mal)* (?:ein |eine )?(?:backup|sicherung|sicherheitskopie)"
+                    r" (?:von |vom |meiner |meinen |meines )?(?:meinen |meiner |meinem |den |dem |der )?(?P<what>fotos|bildern|bilder|"
+                    r"dokumenten|dokumente|desktop|musik|videos)(?: an)?$|^sicher(?:e)? (?:meine |die )?(?P<what2>fotos|bilder|dokumente|musik|videos)$")
+_BACKUP_FOLDERS = {"fotos": "pictures", "bildern": "pictures", "bilder": "pictures", "dokumenten": "documents",
+                   "dokumente": "documents", "desktop": "desktop", "musik": "music", "videos": "videos"}
+
+
 def _music_and_more(simple: str, raw: str) -> FastPathMatch | None:
     low = raw.lower().strip(" .!?")
+    if TIDY.match(simple):
+        return FastPathMatch("pc.tidy_downloads", {}, 0.95, "tidy")
+    if m := FOLDER_BACKUP.match(simple):
+        return FastPathMatch("pc.backup_folder", {"folder": _BACKUP_FOLDERS[m["what"] or m["what2"]]}, 0.95, "backup")
     if m := VOICE_FAST.match(simple):
         return FastPathMatch("system.voice", {"faster" if m["how"] == "schneller" else "slower": True}, 0.95, "voice")
     if VOICE_NEXT.match(simple):

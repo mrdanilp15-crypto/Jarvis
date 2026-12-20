@@ -49,6 +49,8 @@ from .sysmon import register_sysmon_capabilities
 from .voice.local import create_local_speech
 from .insight import Lessons, Preferences, personal_tests
 from .voice.speaker import SpeakerBook
+from .doorwatch import DoorWatch
+from .proactive import Proactive
 from .skills import register_assistant_capabilities
 from .timers import Alarm, AlarmScheduler, Notifier, register_timer_capabilities
 from .persona import Persona
@@ -111,11 +113,21 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
     # Lernende Routinen: jede Zustandsänderung steuerbarer Geräte wird protokolliert (data/patterns.db)
     learner = PatternLearner(data_dir / "patterns.db", tz=tz)
 
+    doorwatch = DoorWatch()
+
     async def forward(data: dict[str, Any]) -> None:
         try:
             learner.observe(data)
         except Exception:
             log.warning("Nutzung nicht protokolliert", exc_info=True)
+        try:  # Türklingel / Bewegung an der Tür: allen Erwachsenen Bescheid sagen (mit Kamerabild)
+            if (door := doorwatch.notice(data, smarthome.cameras())) is not None:
+                for p in tokens.values():
+                    if p.role in ("admin", "adult") and p.actor.startswith("user:"):
+                        await notifier.send(p.actor, {"type": "notification", "kind": "door", "id": new_id("ntf"),
+                                                      "text": door[0], **({"camera": door[1]} if door[1] else {})})
+        except Exception:
+            log.warning("Tür-Hinweis fehlgeschlagen", exc_info=True)
         await bus.publish(state_changed_to_event(data))
 
     smarthome = SmartHome(path=data_dir / "home.json", registry=registry,
@@ -235,10 +247,28 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
                          location=home_location, home_state=smarthome.situation_lines())
 
     smarthome.fast_path = orchestrator.fast_path
+    orchestrator.cameras = smarthome.cameras
+    orchestrator.mood_enabled = os.environ.get("JARVIS_MOOD", "1") != "0"
+
+    # Eigenes Weckwort („Reagiere auch auf Friday“): data/wake.json, erkannt über Whisper und im Browser
+    from .voice import local as local_voice
+
+    wake_file = data_dir / "wake.json"
+    try:
+        local_voice.EXTRA_WAKE[:] = [str(n) for n in json.loads(wake_file.read_text(encoding="utf-8"))][:5]
+    except (OSError, ValueError):
+        pass
+
+    def add_wake_name(name: str) -> None:
+        names = [n for n in local_voice.EXTRA_WAKE if n.lower() != name.lower()]
+        local_voice.EXTRA_WAKE[:] = [*names, name][-5:]
+        wake_file.write_text(json.dumps(local_voice.EXTRA_WAKE, ensure_ascii=False), encoding="utf-8")
+
+    orchestrator.wake_names = add_wake_name
 
     def stt_prompt() -> str:
         """Wörterbuch für Whisper: Aktivierungswort, Name, Räume und Geräte – so schreibt es sie richtig."""
-        words = ["Jarvis", default_name or ""]
+        words = ["Jarvis", *local_voice.EXTRA_WAKE, default_name or ""]
         if smarthome.index is not None:
             words += list(smarthome.index.areas.values()) + [d.name for d in smarthome.index.devices[:40]]
         words += learned_vocabulary(getattr(orchestrator, "speech_fixes", None), getattr(orchestrator, "learned", None))
@@ -380,7 +410,7 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
     orchestrator.training = TrainingLog(data_dir / "training.jsonl")
     orchestrator.prefs = Preferences(data_dir / "preferences.json")
     orchestrator.lessons = Lessons(data_dir / "lessons.json")
-    register_learning_capabilities(registry, orchestrator.history)
+    register_learning_capabilities(registry, orchestrator.history, memory.embedder.embed)
     register_assistant_capabilities(registry, probes=probes, weather=weather.handler if weather else None,
                                     calendar=calendar_entries, activity=orchestrator.activity)
 
@@ -460,6 +490,31 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
 
     def household() -> Principal | None:  # wer zeitgesteuerte Protokolle ausführt: der erste Erwachsene des Haushalts
         return next((p for p in tokens.values() if p.role in ("admin", "adult") and p.actor.startswith("user:")), None)
+
+    # Von sich aus Bescheid sagen: Termine, Regen, volle Festplatte (Ruhezeit 22–7 Uhr; „Sag mir nicht mehr Bescheid“)
+    async def proactive_tell(text: str) -> None:
+        for p in tokens.values():
+            if p.role in ("admin", "adult") and p.actor.startswith("user:"):
+                await tell(p.actor, text, kind="proactive")
+
+    async def proactive_weather() -> dict[str, Any] | None:
+        who = household()
+        place = home_location or (await orchestrator._home_from_memory(TurnRequest("", "proactive", who)) if who else None)
+        cap = registry.get("info.weather")
+        if not place or cap is None:
+            return None
+        return await cap.handler({"location": place}, InvocationContext(correlation_id="proactive", actor="system:proactive"))
+
+    def proactive_disks() -> list[dict[str, Any]]:
+        from .sysmon import local_snapshot
+
+        return local_snapshot(0.0).get("disks") or []
+
+    proactive = Proactive(data_dir / "proactive.json", proactive_tell, clock=lambda: datetime.now(tz),
+                          events=calendar.between, weather=proactive_weather, disks=proactive_disks)
+    orchestrator.proactive = proactive
+    if os.environ.get("JARVIS_PROACTIVE", "1") != "0":
+        background.append(proactive.run())
 
     async def morning(actor: str) -> None:
         """Nach dem Wecker: Protokoll „Morgenbriefing“ (Wetter, Termine, Nachrichten) und danach Musik.

@@ -16,7 +16,7 @@ $jarvisHome = Join-Path $env:LOCALAPPDATA 'JARVIS'
 $logFile = Join-Path $jarvisHome 'pc-agent.log'
 $config = Get-Content -Raw -Encoding UTF8 (Join-Path $jarvisHome 'config.json') | ConvertFrom-Json
 
-$agentVersion = '2.13.0'
+$agentVersion = '2.25.0'
 $mutex = New-Object System.Threading.Mutex($false, 'Local\JarvisPcAgent')
 try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }   # Vorgänger beendet
 if (-not $owned) { exit 0 }   # läuft bereits
@@ -155,6 +155,49 @@ function Test-NameMatch([string]$name, $words) {
         if (-not $hit) { return $false }
     }
     return $true
+}
+
+# Download-Ordner aufräumen: Dateien nur VERSCHIEBEN (nie löschen) – in Unterordner nach Art
+$tidyKinds = [ordered]@{
+    'Bilder' = @('.jpg', '.jpeg', '.png', '.gif', '.webp', '.heic', '.bmp', '.svg')
+    'Dokumente' = @('.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.odt', '.csv', '.rtf')
+    'Archive' = @('.zip', '.rar', '.7z', '.tar', '.gz')
+    'Programme' = @('.exe', '.msi', '.msix', '.appx')
+    'Videos' = @('.mp4', '.mkv', '.avi', '.mov', '.webm')
+    'Musik' = @('.mp3', '.wav', '.flac', '.m4a', '.ogg')
+}
+function Invoke-TidyDownloads([bool]$dryRun) {
+    $root = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'
+    if (-not (Test-Path $root)) { throw 'Den Download-Ordner finde ich nicht.' }
+    $counts = [ordered]@{}
+    foreach ($file in Get-ChildItem -LiteralPath $root -File -ErrorAction SilentlyContinue) {
+        if ($file.Name -like '*.crdownload' -or $file.Name -like '*.part' -or $file.Name -like 'desktop.ini') { continue }
+        $kind = 'Sonstiges'
+        foreach ($entry in $tidyKinds.GetEnumerator()) { if ($entry.Value -contains $file.Extension.ToLower()) { $kind = $entry.Key; break } }
+        $counts[$kind] = 1 + [int]$counts[$kind]
+        if (-not $dryRun) {
+            $target = Join-Path $root $kind
+            New-Item -ItemType Directory -Path $target -Force | Out-Null
+            $dest = Join-Path $target $file.Name
+            $n = 1
+            while (Test-Path -LiteralPath $dest) { $dest = Join-Path $target ($file.BaseName + " ($n)" + $file.Extension); $n++ }
+            Move-Item -LiteralPath $file.FullName -Destination $dest -ErrorAction SilentlyContinue
+        }
+    }
+    return @{ dry_run = $dryRun; moved = $counts; total = ($counts.Values | Measure-Object -Sum).Sum }
+}
+
+# Sicherung: Ordner nach <Benutzer>\JARVIS-Backup\<Name>-<Datum> kopieren (robocopy, nichts wird gelöscht)
+function Invoke-BackupFolder([string]$folder) {
+    $paths = @{ pictures = 'MyPictures'; documents = 'MyDocuments'; desktop = 'Desktop'; music = 'MyMusic'; videos = 'MyVideos' }
+    if (-not $paths.ContainsKey($folder)) { throw "Unbekannter Ordner '$folder'." }
+    $source = [Environment]::GetFolderPath($paths[$folder])
+    $target = Join-Path (Join-Path ([Environment]::GetFolderPath('UserProfile')) 'JARVIS-Backup') ($folder + '-' + (Get-Date -Format 'yyyy-MM-dd'))
+    New-Item -ItemType Directory -Path $target -Force | Out-Null
+    & robocopy.exe $source $target /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+    $files = @(Get-ChildItem -LiteralPath $target -Recurse -File -ErrorAction SilentlyContinue)
+    return @{ folder = $folder; target = $target; files = $files.Count;
+              megabytes = [math]::Round((($files | Measure-Object Length -Sum).Sum) / 1MB, 1) }
 }
 
 function Find-Files([string]$query, [string]$kind = 'any', [int]$limit = 20) {
@@ -755,6 +798,8 @@ function Invoke-Action([string]$action, $arguments) {
         'press_key' { return Send-Key ([string]$arguments.key) ([int]$(if ($arguments.times) { $arguments.times } else { 1 })) }
         'click' { return Invoke-ClickByName ([string]$arguments.label) }
         'compose_mail' { return Open-MailDraft $arguments }
+        'tidy_downloads' { return Invoke-TidyDownloads ([bool]$arguments.dry_run) }
+        'backup_folder' { return Invoke-BackupFolder ([string]$arguments.folder) }
         'notify' { return Show-Notification ([string]$arguments.title) ([string]$arguments.text) }
         'system_info' { return Get-SystemInfo }
         'system_action' { return Invoke-SystemAction ([string]$arguments.name) }
@@ -798,7 +843,7 @@ while ($true) {
             start_apps = @(Get-StartAppNames); folders = @($folders.Keys)
             actions = @('open_url', 'open_app', 'open_folder', 'search_files', 'find_files', 'open_file', 'app_search',
                         'close_app', 'type_text', 'press_key', 'click', 'compose_mail', 'notify', 'system_info',
-                        'system_action', 'window', 'clipboard_read', 'theme')
+                        'system_action', 'window', 'clipboard_read', 'theme', 'tidy_downloads', 'backup_folder')
         }
         $script:appsChanged = $false
         Write-Log 'Mit JARVIS verbunden'
