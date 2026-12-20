@@ -1,5 +1,10 @@
 # Änderungsprotokoll
 
+## 2.19.2
+- Maße und Volumen werden exakt gerechnet statt vom Sprachmodell geraten („3940 x 1750 x 1730“ → 11,93 m³).
+- Schuttcontainer/Absetzmulden mit Bodenlänge: mittlere Länge × Breite × Höhe („… Boden 3000“ → 10,51 m³); ohne Bodenlänge fragt JARVIS nach.
+- Floskel-Rückfragen am Antwortende („Haben Sie noch Fragen?“) werden entfernt; Regel 11: nie im Kopf rechnen.
+
 ## Jarvis-Modul 2.19.1 – 2026-12-20
 
 ### Behoben (aus dem Test-Chat)

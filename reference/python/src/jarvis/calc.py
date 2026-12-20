@@ -111,6 +111,20 @@ def register_calc_capabilities(registry: ToolRegistry, *, client: Any = None) ->
             except (ValueError, SyntaxError, ZeroDivisionError, OverflowError):
                 raise JarvisError("JRV-VAL-002", "Rechnung unverständlich",
                                   user_message="Diese Rechnung verstehe ich nicht – oder sie geht nicht auf.") from None
+        if mode == "volume":
+            factor = {"mm": 0.001, "cm": 0.01, "m": 1.0}[args.get("unit", "mm")]
+            dims = [float(d) * factor for d in args["dims"]]
+            if len(dims) == 2:
+                return {"mode": mode, "area_m2": dims[0] * dims[1], "dims": args["dims"], "unit": args.get("unit", "mm")}
+            base = {"mode": mode, "dims": args["dims"], "unit": args.get("unit", "mm")}
+            if args.get("shape") == "skip":  # Schuttcontainer: oben lang, unten kurz → mittlere Länge
+                if not args.get("bottom"):
+                    return {**base, "shape": "skip", "needs_bottom": True, "box": dims[0] * dims[1] * dims[2]}
+                bottom = float(args["bottom"]) * factor
+                cubic = (dims[0] + bottom) / 2 * dims[1] * dims[2]
+                return {**base, "shape": "skip", "bottom": args["bottom"], "value": cubic, "liters": cubic * 1000}
+            cubic = dims[0] * dims[1] * dims[2]
+            return {**base, "value": cubic, "liters": cubic * 1000}
         if mode == "convert":
             return {"mode": mode, "value": convert_unit(args["amount"], args["from"], args["to"]), **{k: args[k] for k in ("amount", "from", "to")}}
         source = CURRENCIES.get(args["from"].lower(), args["from"].upper())
@@ -121,9 +135,14 @@ def register_calc_capabilities(registry: ToolRegistry, *, client: Any = None) ->
     registry.register(Capability(
         name="info.calc", domain="info", risk_class="R0", timeout_s=15.0,
         description="Rechnet: mode calc (expression „12 mal 7 plus 3“), percent (pct von of), convert (amount, from, to – "
-                    "Einheiten) oder currency (amount, from, to – Währungen, Kurs der EZB).",
+                    "Einheiten), currency (amount, from, to – Währungen, Kurs der EZB) oder volume (dims: 2 oder 3 Maße, unit mm|cm|m – "
+                    "Fläche bzw. Rauminhalt in m² / m³ und Litern; shape skip + bottom = Bodenlänge für abgeschrägte Schuttcontainer). Rechne nie selbst im Kopf.",
         input_schema={"type": "object", "additionalProperties": False, "required": ["mode"], "properties": {
-            "mode": {"enum": ["calc", "percent", "convert", "currency"]}, "expression": {"type": "string", "maxLength": 100},
+            "mode": {"enum": ["calc", "percent", "convert", "currency", "volume"]},
+            "dims": {"type": "array", "minItems": 2, "maxItems": 3, "items": {"type": "number", "exclusiveMinimum": 0}},
+            "unit": {"enum": ["mm", "cm", "m"]},
+            "shape": {"enum": ["box", "skip"]},
+            "bottom": {"type": "number", "exclusiveMinimum": 0}, "expression": {"type": "string", "maxLength": 100},
             "pct": {"type": "number"}, "of": {"type": "number"}, "amount": {"type": "number"},
             "from": {"type": "string", "maxLength": 40}, "to": {"type": "string", "maxLength": 40}}},
         handler=calc))

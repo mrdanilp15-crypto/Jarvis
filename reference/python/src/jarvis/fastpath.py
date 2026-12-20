@@ -663,6 +663,42 @@ def _calc(simple: str) -> FastPathMatch | None:
     return None
 
 
+_UNIT = r"(?:mm|cm|m|millimeter|zentimeter|meter)"
+_N = r"\d+(?:[.,]\d+)?"
+DIMS = re.compile(
+    rf"^(?:(?:was ist|wie (?:viel|groß) ist|wie viel passt in|was passt in) (?:das|der|die|den|einen|eine|ein) |(?:rechne|berechne) (?:mir )?(?:das |den |die |einen |eine )?)?"
+    rf"(?P<kind>volumen|rauminhalt|inhalt|fläche|kubik(?:meter)?|(?:schutt|bau|absetz)?(?:container|mulde)|absetzmulde)?"
+    rf"(?: (?:von|bei|aus|für|vom))?(?: (?:einem|einer|einen|dem|der|den|ein|eine))?(?: (?:schutt|bau|absetz)?(?:container|mulde))?(?: mit)?[ :]*"
+    rf"(?P<a>{_N})\s*(?P<u1>{_UNIT})?\s*(?:x|×|\*|mal)\s*(?P<b>{_N})\s*(?P<u2>{_UNIT})?"
+    rf"(?:\s*(?:x|×|\*|mal)\s*(?P<c>{_N})\s*(?P<u3>{_UNIT})?)?"
+    rf"(?:[ ,]+(?:in )?(?P<unit>{_UNIT}))?"
+    rf"(?:[ ,]+(?:und )?(?:(?:die )?(?:länge )?(?:unten|am boden|boden|bodenlänge)(?: ist| sind)?)[ :]*(?P<bottom>{_N})\s*(?P<u4>{_UNIT})?)?"
+    rf"(?: (?:in |als )?(?:kubikmeter|liter|m³|m3|quadratmeter|m²))?(?: aus| ausrechnen| berechnen)?$")
+_UNITS = {"millimeter": "mm", "zentimeter": "cm", "meter": "m"}
+
+
+def _dims(raw: str) -> FastPathMatch | None:
+    """Maße wie „3940 x 1750 x 1730“ oder „Schuttcontainer … Boden 3000“ – exakt gerechnet, nie vom Modell."""
+    m = DIMS.match(raw.lower().strip(" ?!.").replace("³", "³"))
+    if not m:
+        return None
+    units = [m[k] for k in ("u1", "u2", "u3", "unit", "u4") if m[k]]
+    whole = m.group(0)
+    skip = re.search(r"(?:container|mulde)", whole) is not None
+    if not (m["c"] or units or m["kind"] or "x" in whole or "×" in whole):
+        return None  # „12 mal 7“ bleibt normale Rechnung
+    values = [_num(v) for v in (m["a"], m["b"], m["c"]) if v]
+    if not all(v and v > 0 for v in values):
+        return None
+    unit = _UNITS.get(units[0], units[0]) if units else ("m" if all(v < 30 for v in values) else "mm")
+    args: dict = {"mode": "volume", "dims": values, "unit": unit}
+    if skip:
+        args["shape"] = "skip"
+        if m["bottom"]:
+            args["bottom"] = _num(m["bottom"])
+    return FastPathMatch("info.calc", args, 0.94, "calc")
+
+
 def _media(simple: str) -> FastPathMatch | None:
     if RADIO_STOP.match(simple):
         return FastPathMatch("media.radio_stop", {}, 0.95, "radio_stop")
@@ -1065,7 +1101,7 @@ class FastPath:
                 return FastPathMatch("home.set_light", {"on": on}, 0.9, "light_unavailable")
         simple = normalize_utterance(text)
         raw = re.sub(r"\s+", " ", _PREFIX.sub("", text.strip())).strip()
-        if found := _watch(simple) or _extras(simple, raw):
+        if found := _watch(simple) or _dims(raw) or _extras(simple, raw):
             return found
         for pattern in ANNOUNCE:
             if (m := pattern.match(raw)) and len(m["text"].split()) >= 2:

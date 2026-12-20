@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.19.1"
+STYLE_VERSION = "2.19.2"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -659,6 +659,18 @@ class PlainStyle:
             return f"{num_de(r['amount'])} {r['from']} sind rund {num_de(value)} {r['to']}{when}."
         if r.get("mode") == "convert":
             return f"{num_de(r['amount'])} {r['from']} sind {num_de(value)} {r['to']}."
+        if r.get("mode") == "volume":
+            dims = " mal ".join(f"{num_de(d)} {r.get('unit', 'mm')}" for d in r["dims"])
+            if r.get("needs_bottom"):
+                return (f"Ein Schuttcontainer ist unten kürzer als oben, Sir. Als Quader wären {dims} höchstens "
+                        f"{num_de(r['box'], 2)} Kubikmeter. Für den echten Inhalt brauche ich noch die Länge am Boden – "
+                        f"sagen Sie zum Beispiel: Schuttcontainer {' x '.join(num_de(d) for d in r['dims'])}, Boden 3000.")
+            if r.get("shape") == "skip":
+                return (f"Schuttcontainer {dims}, unten {num_de(r['bottom'])} {r.get('unit', 'mm')}: "
+                        f"rund {num_de(value, 2)} Kubikmeter, also etwa {num_de(round(r['liters']))} Liter.")
+            if "area_m2" in r:
+                return f"{dims} sind {num_de(r['area_m2'], 3)} Quadratmeter."
+            return f"{dims} sind {num_de(value, 2)} Kubikmeter, also rund {num_de(round(r['liters']))} Liter."
         return f"Das macht {num_de(value, 4)}."
 
     def fact_noted(self, fact: str) -> str:

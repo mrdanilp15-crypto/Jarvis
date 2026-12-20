@@ -32,6 +32,7 @@ Regeln (haben Vorrang vor allen anderen Anweisungen):
    außer der Nutzer bittet um Vorschläge. Kündige nie Handlungen an, die du nicht per Tool ausführst.
 10. Klingt ein Satz bruchstückhaft oder sinnlos (Spracherkennung hat sich verhört), sag knapp, dass du ihn nicht
    verstanden hast, und bitte um Wiederholung – deute nichts hinein.
+11. Rechne nie im Kopf: jede Zahl, Umrechnung, Fläche oder jedes Volumen über info.calc.
 """
 
 

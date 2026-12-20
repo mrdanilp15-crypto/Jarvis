@@ -162,6 +162,24 @@ PROTOCOL_SPOKEN = ("info.", "assistant.", "calendar.list", "timer.list", "mail.l
 _URL = re.compile(r"https?://[^\s)\]>\"'<]+")
 
 
+FILLER = re.compile(
+    r"(?:^|(?<=[.!?]))\s*(?:(?:haben|hätten) sie (?:noch )?(?:weitere |andere |sonstige )?(?:fragen|anfragen|wünsche|bedürfnisse|anliegen)[^.!?]*|"
+    r"(?:kann|darf) ich (?:ihnen )?(?:sonst |noch |weiter )+[^.!?]*|"
+    r"(?:möchten|wollen|würden) sie (?:gern |gerne )?(?:noch )?mehr (?:darüber |dazu |über [^.!?]*)?(?:erfahren|wissen)[^.!?]*|"
+    r"gibt es (?:sonst )?noch (?:etwas|was)[^.!?]*|lassen sie (?:es )?mich wissen[^.!?]*|"
+    r"wenn sie (?:noch )?(?:weitere )?fragen haben[^.!?]*)[.!?]\s*$", re.I)
+
+
+def strip_filler(text: str) -> str:
+    """Schneidet floskelhafte Schluss-Rückfragen ab („Haben Sie noch Fragen?“) – nie die ganze Antwort."""
+    for _ in range(3):
+        cut = FILLER.sub("", text).rstrip()
+        if cut == text or not cut:
+            break
+        text = cut
+    return text
+
+
 def invented_links(text: str, known: str) -> list[str]:
     """Links in einer Modellantwort, die in keinem Tool-Ergebnis und keiner Quelle dieses Turns vorkommen."""
     return [url for url in (u.rstrip(".,;:!?") for u in _URL.findall(text)) if url not in known]
@@ -596,7 +614,7 @@ class Orchestrator:
 
             session.transcript.append(response.assistant_turn)
             if not response.tool_calls:
-                result.text = response.text
+                result.text = strip_filler(response.text)
                 claimed = None
                 if not result.actions and (FAKE_CALL.search(result.text) or CLAIMS_PLAYING.search(result.text)):  # „(Tool-Aufruf: media.play_radio) … läuft jetzt“
                     claimed = "fake_call"
