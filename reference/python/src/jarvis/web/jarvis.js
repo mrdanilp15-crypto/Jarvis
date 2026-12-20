@@ -17,6 +17,7 @@
     homeNow: $("#home-now"), homeError: $("#home-error"), homeSetup: $("#home-setup"), homeFound: $("#home-found"),
     homeUrl: $("#home-url"), homeSearch: $("#home-search"), homeLogin: $("#home-login"), homeToken: $("#home-token"),
     homeTokenSave: $("#home-token-save"), homeConnected: $("#home-connected"), homeRooms: $("#home-rooms"),
+    memList: $("#mem-list"), memError: $("#mem-error"), memEmpty: $("#mem-empty"), memFilter: $("#mem-filter"),
     protoList: $("#proto-list"), protoNew: $("#proto-new"), protoEdit: $("#proto-edit"), protoName: $("#proto-name"),
     protoTriggers: $("#proto-triggers"), protoSteps: $("#proto-steps"), protoSave: $("#proto-save"),
     protoCancel: $("#proto-cancel"), protoTime: $("#proto-time"), protoDays: $("#proto-days"), protoError: $("#proto-error"),
@@ -1334,7 +1335,7 @@
       else if (action.capability === "system.monitor") showSysmon(data);
       else if (action.capability === "system.selftest") showSelftest(data);
       else if (action.capability.startsWith("lists.") && Array.isArray(data.items)) showList(data);
-      else if (action.capability === "media.radio") radio.play(data);
+      else if (action.capability === "media.radio" || action.capability === "media.radio_next") radio.play(data);
       else if (action.capability === "media.radio_stop") radio.stop();
       else if (action.capability === "system.model_compare") showCompare(data);
       else if (action.capability === "web.search" && data.results?.length) showSearch(data);
@@ -1789,6 +1790,23 @@
     const text = raw.trim();
     if (!text) return;
     if (turn) { els.status.textContent = "Einen Moment, ich antworte noch auf die letzte Frage …"; return; }
+    // „Stopp“, „Wiederhole das“: im Browser, ohne Server und ohne Sprachmodell
+    const quick = text.toLowerCase().replace(/[.,!?]/g, "").replace(/^(?:jarvis|bitte)\s+/, "").trim();
+    if (/^(?:stopp?|halt|abbrechen|brich ab|sei still|ruhe|schweig|hör auf|genug|still)$/.test(quick)) {
+      tts.stop();
+      const wasRadio = radio?.playing();
+      if (wasRadio) radio.stop();
+      addMessage("user", text);
+      addMessage("jarvis", wasRadio ? "Radio aus." : "Abgebrochen.");
+      return;
+    }
+    if (/^(?:wiederhole?(?: das| bitte| nochmal)?|nochmal(?: bitte)?|was hast du (?:gerade )?gesagt|wie bitte|sag das nochmal)$/.test(quick)) {
+      const last = [...document.querySelectorAll(".msg.jarvis .body")].map((b) => b.textContent.trim()).filter(Boolean).pop();
+      addMessage("user", text);
+      addMessage("jarvis", last || "Ich habe noch nichts gesagt.");
+      if (last) { tts.stop(); tts.speak(last); }
+      return;
+    }
     const radioReply = radio?.command(text);
     if (radioReply) {  // Lautstärke des Browser-Radios: ohne Umweg über den Server
       addMessage("user", text);
@@ -2937,6 +2955,7 @@
     else clearTimeout(home.timer);
     if (name === "devices") devices.load();
     if (name === "protocols") protocols.load();
+    if (name === "memory") memories.load();
   }
   els.tabs.forEach((tab, i) => {
     tab.addEventListener("click", () => selectTab(tab.id.slice(4)));
@@ -3332,6 +3351,41 @@
     },
   };
   window.jarvisBoot = bootSequence;  // für Tests
+
+  // ---------------------------------------------------------------- Gedächtnis (Einstellungen)
+  const memories = {
+    items: [],
+    async load() {
+      try {
+        ({ memories: this.items } = await api("GET", "/v1/settings/memory"));
+        els.memError.hidden = true;
+      } catch (err) { this.fail(err); return; }
+      this.render();
+    },
+    fail(err) { els.memError.textContent = err.message; els.memError.hidden = false; },
+    render() {
+      const q = els.memFilter.value.trim().toLowerCase();
+      const shown = this.items.filter((m) => !q || m.content.toLowerCase().includes(q));
+      els.memEmpty.hidden = this.items.length > 0;
+      els.memList.replaceChildren(...shown.map((m) => {
+        const li = el("li");
+        const info = el("div");
+        const date = new Date(m.created_at).toLocaleDateString("de-DE");
+        info.append(el("span", "name", m.content), el("span", "note", `${m.household ? "Haushalt" : "Persönlich"} · ${date}`));
+        const side = el("div", "side");
+        side.append(button("Ändern", "btn small", async () => {
+          const text = prompt("Eintrag ändern:", m.content);
+          if (!text || text.trim() === m.content) return;
+          try { await api("PUT", `/v1/settings/memory/${encodeURIComponent(m.id)}`, { content: text.trim() }); await this.load(); } catch (err) { this.fail(err); }
+        }), button("Löschen", "btn danger small", async () => {
+          try { await api("DELETE", `/v1/settings/memory/${encodeURIComponent(m.id)}`); await this.load(); } catch (err) { this.fail(err); }
+        }));
+        li.append(info, side);
+        return li;
+      }));
+    },
+  };
+  els.memFilter?.addEventListener("input", () => memories.render());
 
   // ---------------------------------------------------------------- Protokolle (Einstellungen)
   const protocols = {

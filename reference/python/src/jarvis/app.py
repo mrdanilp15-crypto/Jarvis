@@ -55,7 +55,9 @@ from .backup import make_backup
 from .calc import register_calc_capabilities
 from .lists import ListStore, register_list_capabilities
 from .modelcompare import compare_models
-from .radio import register_radio_capabilities
+from .activity import ActivityLog
+from .language import register_language_capabilities
+from .radio import RadioMemory, register_radio_capabilities
 from .feedback import FeedbackStore
 from .rules import RuleService, register_rule_capabilities
 from .selftest import run_selftest
@@ -311,8 +313,9 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
         return await day_plan_entries(calendar, day)
 
     weather = registry.get("info.weather")
+    orchestrator.activity = ActivityLog(data_dir / "activity.json")
     register_assistant_capabilities(registry, probes=probes, weather=weather.handler if weather else None,
-                                    calendar=calendar_entries)
+                                    calendar=calendar_entries, activity=orchestrator.activity)
 
     async def warm_up_local_model() -> None:
         """Lädt das lokale Modell beim Start und rechnet Regeln und Tools vorab durch, damit schon die erste
@@ -462,7 +465,8 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
     register_knowledge_capabilities(registry, DocIndex(knowledge_folder()))
     register_list_capabilities(registry, ListStore(data_dir / "lists.json"))
     register_calc_capabilities(registry)
-    register_radio_capabilities(registry)
+    register_radio_capabilities(registry, memory=RadioMemory(data_dir / "radio.json"))
+    register_language_capabilities(registry)
 
     async def model_compare(args: dict[str, Any], ctx: InvocationContext) -> Any:
         local = container.router.local
@@ -485,6 +489,7 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
     background.append(rules.run(lambda: datetime.now(tz)))
     container.devices = devices
     container.calendar = calendar
+    container.memory = memory
     background.append(run_routines(learner, run_routine, learn))
     return container, background
 

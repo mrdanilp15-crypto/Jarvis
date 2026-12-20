@@ -1,5 +1,24 @@
 # Änderungsprotokoll
 
+## Jarvis-Modul 2.16.0 – 2026-12-20
+
+### Neu – Funktionen
+- **Befehlslücken geschlossen** (ohne Sprachmodell): „Wie viel Uhr haben wir?“, „Den wievielten haben wir?“, „Wann geht
+  die Sonne unter?“, „Stell den Wecker auf halb sieben“ (nächster Morgen), „Kannst du bitte das Licht … einschalten?“
+  (höfliche Form), „Spiel Musik“, „Mach die Mucke aus“, „Minimiere alle Fenster“, „Wie viel Akku habe ich?“.
+  Im Browser: „Stopp“/„Abbrechen“ (Sprechen und Radio aus) und „Wiederhole das“.
+- **Faktenfragen** („Wie hoch ist der Eiffelturm?“, „Wann wurde Goethe geboren?“, „Wer hat das Telefon erfunden?“):
+  erst Wikipedia und Websuche, dann antwortet das Modell mit diesen Quellen statt zu raten.
+- **Mehrere Befehle in einem Satz** („Mach das Licht an und spiel Radio“) – nur wenn jeder Teil ein Sofortbefehl ist.
+- **Radio-Favoriten**: „Merk dir diesen Sender“, „Spiel meinen Lieblingssender“, „Nächster Sender“, „Welche Sender habe
+  ich?“; „Spiel Musik“ startet den zuletzt gehörten Sender (data/radio.json).
+- **Gedächtnis im Zahnrad**: neuer Reiter zeigt, was JARVIS sich gemerkt hat – suchen, ändern, löschen
+  (`/v1/settings/memory`).
+- **Tagesrückblick** („Wie war mein Tag?“): gezählte erledigte Befehle von heute plus Termine und Wetter für morgen
+  (data/activity.json, nur Zähler).
+- **Buchstabieren** (lokal) und **Übersetzen** über den kostenlosen Dienst MyMemory („Übersetze Guten Morgen auf
+  Englisch“, „Was heißt Danke auf Französisch?“).
+
 ## Jarvis-Modul 2.15.0 – 2026-12-20
 
 ### Neu – Optik

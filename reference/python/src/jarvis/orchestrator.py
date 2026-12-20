@@ -146,6 +146,7 @@ FAKE_CALL = re.compile(r"tool[- ]?aufruf|tool_call|function_call|\b(?:home|pc|me
 CLAIMS_PLAYING = re.compile(r"(?=.*\b(?:sender|radio|antenne|musik|bayern|song|lied)\b)(?=.*(?:\b(?:wird|wurde|ist) (?:jetzt |nun )?"
                             r"(?:gestartet|abgespielt|gespielt|eingeschaltet|aktiv)\b|\bläuft (?:jetzt|nun)\b|"
                             r"\bich (?:spiele|starte) (?:jetzt |nun )?(?:den |das |die )?\w))", re.I | re.S)
+MULTI_SPLIT = re.compile(r"\s*,?\s+(?:und dann|und danach|und außerdem|und auch|und|dann|danach)\s+|\s*;\s*", re.I)
 WRONG = re.compile(r"^(?:das (?:war|ist) (?:falsch|nicht richtig|quatsch|unsinn|nicht gut)|das stimmt nicht|"
                    r"melde (?:den|diesen) fehler|merk dir den fehler|fehler melden)$")
 PROTOCOL_UNSUITABLE = {"incomplete", "mail_dialog", "vision", "refuse_password"}
@@ -295,6 +296,7 @@ class Orchestrator:
         self.recipient_resolver = recipient_resolver or resolve_recipient
         self.protocols: Any = None  # protocols.ProtocolStore – „Protokoll Gute Nacht“
         self.feedback: Any = None  # feedback.FeedbackStore – „Das war falsch“
+        self.activity: Any = None  # activity.ActivityLog – zählt Erledigtes für den Tagesrückblick
         self._night_noted: dict[str, Any] = {}  # actor -> Datum der letzten nächtlichen Bemerkung
 
     # ------------------------------------------------------------------
@@ -462,6 +464,10 @@ class Orchestrator:
                 session.tainted = True  # Schlagzeilen u. Ä. stehen jetzt im Verlauf: ab hier Aktionen >= R2 nur mit Bestätigung
             result.tainted = session.tainted
             return result
+
+        # 3b) Mehrere Befehle in einem Satz („Mach das Licht an und spiel Radio“): nacheinander als Sofortbefehle
+        if intent is None and (multi := await self._multi(req, situation)) is not None:
+            return multi
 
         # 4) Wissensfragen und Folgesätze zum Thema: nachschlagen statt raten
         sources, researched = "", []
@@ -677,6 +683,11 @@ class Orchestrator:
             return record
         record = await self._execute(cap, record, principal, correlation_id, session_id)
         self._remember(session_id, record, via)
+        if self.activity is not None and record.status == "succeeded" and not capability.startswith("assistant.day_"):
+            try:
+                self.activity.record(capability)
+            except OSError:
+                pass
         return record
 
     def _correct(self, match: FastPathMatch | None, intent: str | None, text: str, session: Session,
@@ -913,7 +924,7 @@ class Orchestrator:
     def _interpret(self, match: FastPathMatch, situation: Situation) -> dict[str, Any]:
         """Kontext-Interpretation: Angaben ergänzen, die der Nutzer nicht nennen muss."""
         arguments = dict(match.arguments)
-        if match.capability in ("assistant.day_plan", "info.weather") and situation.location:
+        if match.capability in ("assistant.day_plan", "assistant.day_review", "info.weather") and situation.location:
             arguments.setdefault("location", situation.location)
         return arguments
 
@@ -1023,6 +1034,44 @@ class Orchestrator:
         return TurnResult(self.style.protocol_text(protocol.name, steps, spoken), route="protocol", actions=actions,
                           pending_confirmation=pending,
                           card={"type": "protocol", "name": protocol.name, "steps": steps})
+
+    async def _multi(self, req: TurnRequest, situation: Situation) -> TurnResult | None:
+        """Nur wenn jeder Teil ein eindeutiger Sofortbefehl ist – sonst entscheidet wie bisher das Sprachmodell."""
+        if self.fast_path is None:
+            return None
+        parts = [p.strip(" ,.") for p in MULTI_SPLIT.split(req.text.strip().rstrip(".!?")) if p.strip(" ,.")]
+        if not 2 <= len(parts) <= 4:
+            return None
+        plan: list[tuple[str, FastPathMatch | None, str | None]] = []
+        for part in parts:
+            intent = conversation_intent(part)
+            match = None if intent in ("time", "date") else \
+                self.fast_path.match(part, default_area=req.principal.area, now=situation.now)
+            if intent in ("time", "date"):
+                plan.append((part, None, intent))
+                continue
+            if (match is None or match.grammar in PROTOCOL_UNSUITABLE or match.grammar in ("pc_open_guess", "incomplete")
+                    or match.grammar.endswith("_unavailable") or self.registry.get(match.capability) is None):
+                return None
+            plan.append((part, match, None))
+        texts: list[str] = []
+        actions: list[ActionRecord] = []
+        pending: PendingConfirmation | None = None
+        for part, match, intent in plan:
+            if match is None:
+                texts.append(self.style.finalize(self.style.conversation(intent or "time", situation)))
+                continue
+            await report("action", capability=match.capability)
+            record = await self.request_action(
+                capability=match.capability, arguments=self._interpret(match, situation), principal=req.principal,
+                correlation_id=req.correlation_id, session_id=req.session_id, via="fast_path",
+                ctx=PolicyContext(tainted=False, allowed_domains=None, mode=req.mode, now=situation.now),
+            )
+            reply = self._fast_path_result(record, match.slots)
+            actions.append(record)
+            pending = reply.pending_confirmation or pending
+            texts.append(self.style.finalize(reply.text))
+        return TurnResult(" ".join(t for t in texts if t), route="fast_path", actions=actions, pending_confirmation=pending)
 
     def _fast_path_result(self, record: ActionRecord, slots: dict[str, Any] | None = None) -> TurnResult:
         pending = self.confirmations.get(record.confirmation_id) if record.confirmation_id else None

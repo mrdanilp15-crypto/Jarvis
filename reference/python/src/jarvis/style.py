@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.15.0"
+STYLE_VERSION = "2.16.0"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -229,6 +229,12 @@ def sysmon_text(data: dict[str, Any]) -> str:
         return gpu or "Eine NVIDIA-Grafikkarte habe ich nicht gefunden."
     if focus == "network":
         return network
+    if focus == "battery":
+        battery = data.get("battery")
+        if not battery:
+            return "Einen Akku finde ich an diesem Rechner nicht – er hängt wohl am Netz."
+        state = "lädt gerade" if battery.get("plugged") else "läuft auf Akku"
+        return f"Der Akku steht bei {battery['percent']} Prozent und {state}."
     parts = [cpu, memory, disk.split(". ")[0].rstrip(".") + "."]
     if gpus:
         parts.append(f"Grafikkarte bei {gpus[0]['percent']} Prozent und {gpus[0]['celsius']} Grad.")
@@ -287,6 +293,12 @@ def _quoted(text: str, limit: int = 120) -> str:
     """Gehörtes wörtlich in Anführungszeichen – ohne zweites Satzzeichen nach „…?“."""
     said = _short(text, limit)
     return f"„{verbatim(said)}“" + ("" if re.search(r"[.?!…]$", said) else ".")
+
+
+REVIEW_GROUPS = [("timer.", "Timer"), ("reminder.", "Erinnerungen und Wecker"), ("home.", "Haus-Befehle"),
+                 ("media.", "Radio"), ("info.weather", "Wetter"), ("info.", "Auskünfte"), ("lists.", "Listen"),
+                 ("pc.", "PC-Befehle"), ("calendar.", "Termine"), ("memory.", "Notizen"), ("knowledge.", "Auskünfte"),
+                 ("web.", "Suchen"), ("message.", "Durchsagen"), ("system.", "Systemabfragen")]
 
 
 def _join(parts: list[str]) -> str:
@@ -444,6 +456,12 @@ class PlainStyle:
             return ("Für welchen Ort darf ich nachsehen? Sagen Sie zum Beispiel „Wetter in Hamburg“ – oder tragen Sie "
                     "Ihren Ort im Zahnrad-Menü ein.") if "Kein Ort" in result["error"] else str(result["error"])
         place = str(result.get("location") or "Ihrer Region").split(",")[0]
+        if slots.get("sun"):
+            value = str((result.get("sun") or {}).get(slots["sun"]) or "")
+            clock = value[11:16] if len(value) >= 16 else ""
+            if not clock:
+                return "Die Sonnenzeiten liefert der Wetterdienst gerade nicht."
+            return f"Die Sonne geht heute in {place} um {clock} Uhr {'auf' if slots['sun'] == 'rise' else 'unter'}."
         week = result.get("week") or result.get("forecast") or []
         when = slots.get("when", "jetzt")
         index = {"morgen": 1, "übermorgen": 2}.get(when, 0)
@@ -1039,6 +1057,12 @@ class JarvisStyle(PlainStyle):
                 sir = f", {self.address}" if self.address else ""
                 return f"Danke der Nachfrage{sir}.", self.status_text(result or {}, casual=True)
             return self.phrase("analysis_done"), self.status_text(result or {})
+        if capability == "info.spell" and isinstance(result, dict):
+            return "", f"{verbatim(result['word'][:1].upper() + result['word'][1:])} schreibt man: {result['letters']}."
+        if capability == "info.translate" and isinstance(result, dict):
+            return "", f"Auf {result['language']}: {verbatim(result['translation'])}"
+        if capability == "assistant.day_review" and isinstance(result, dict):
+            return "", self.day_review_text(result)
         if capability == "assistant.day_plan":
             return very_well, self.day_plan_text(result or {})
         if capability == "info.weather" and isinstance(result, dict):
@@ -1049,7 +1073,17 @@ class JarvisStyle(PlainStyle):
             return self.list_text(capability, result)
         if capability == "info.calc" and isinstance(result, dict):
             return "", self.calc_text(result)
-        if capability == "media.radio" and isinstance(result, dict):
+        if capability == "media.radio_favorite" and isinstance(result, dict):
+            favorites = [verbatim(f) for f in result.get("favorites") or []]
+            if result.get("action") == "list":
+                return "", (f"Ihre Lieblingssender: {_join(favorites)}." if favorites else
+                            "Noch keine Lieblingssender. Sagen Sie beim Hören „Merk dir diesen Sender“.")
+            if result.get("action") == "add":
+                return very_well, (f"{verbatim(result['station'])} ist jetzt ein Lieblingssender." if result.get("new")
+                                   else f"{verbatim(result['station'])} steht schon bei den Lieblingssendern.")
+            return (very_well, f"{verbatim(result['station'])} ist kein Lieblingssender mehr.") if result.get("station") \
+                else ("", "Diesen Sender habe ich nicht bei den Lieblingssendern gefunden.")
+        if capability in ("media.radio", "media.radio_next") and isinstance(result, dict):
             return very_well, f"Ich spiele {verbatim(result.get('station', 'das Radio'))}."
         if capability == "media.radio_stop":
             return very_well, "Das Radio ist aus."
@@ -1153,6 +1187,20 @@ class JarvisStyle(PlainStyle):
         elif result.get("weather_note"):
             parts.append(result["weather_note"])
         return " ".join(parts)
+
+    def day_review_text(self, result: dict[str, Any]) -> str:
+        """„Heute: 3 Timer, 2 Haus-Befehle, Radio gehört. Morgen: …“ – nur Gezähltes, nichts erfunden."""
+        groups: dict[str, int] = {}
+        for capability, count in (result.get("today") or {}).items():
+            label = next((name for prefix, name in REVIEW_GROUPS if capability.startswith(prefix)), "sonstige Befehle")
+            groups[label] = groups.get(label, 0) + count
+        if groups:
+            done = _join([f"{count} × {label}" for label, count in sorted(groups.items(), key=lambda g: -g[1])[:5]])
+            text = f"Heute habe ich für Sie erledigt: {done}."
+        else:
+            text = "Heute habe ich noch nichts für Sie erledigt – ein ruhiger Tag."
+        tomorrow = result.get("tomorrow")
+        return f"{text} {self.day_plan_text(tomorrow)}" if tomorrow else text
 
     # -- Bestätigungen und Hinweise ---------------------------------------------------------------------
     def confirmation_prompt(self, capability: Any, arguments: dict[str, Any], method: str) -> str:

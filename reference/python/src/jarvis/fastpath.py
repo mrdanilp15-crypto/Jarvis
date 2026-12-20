@@ -216,7 +216,8 @@ SHORTCUTS = [(re.compile(f"^(?:{pattern})$"), key) for pattern, key in [
     (r"scroll(?:e)? (?:runter|nach unten)|runterscrollen|nach unten scrollen|weiter runter", "page_down"),
     (r"scroll(?:e)? (?:hoch|rauf|nach oben)|hochscrollen|nach oben scrollen|weiter hoch", "page_up"),
     (r"fenster wechseln|wechsel(?:e)? das fenster", "switch_window"),
-    (r"schließ(?:e)? (?:dieses|das aktive) (?:fenster|programm)|(?:dieses|das aktive) fenster schließen", "close_window"),
+    (r"schließ(?:e)? (?:dieses|das aktive) (?:fenster|programm)|(?:dieses|das aktive) fenster schließen|"
+     r"mach dieses fenster zu", "close_window"),
 ]]
 _STEPS = {"volume_up": 5, "volume_down": 5}  # je Tastendruck 2 %
 # Klicken, Tippen, Schließen, E-Mail-Entwurf, Anmelden
@@ -264,6 +265,10 @@ TIMER_SET = [
     re.compile(r"^timer\s+(?:auf\s+|für\s+)?(?P<dur>.+?)(?:\s+(?:für|namens)\s+(?P<label2>.+))?$", re.I),
     re.compile(r"^(?P<dur>.+?)\s+timer(?:\s+(?:für|namens)\s+(?P<label2>.+))?$", re.I),
 ]
+ALARM = re.compile(r"^(?:stell|stelle)\s+(?:mir\s+)?(?:den|einen|meinen)\s+wecker\s+(?:auf|für|um)\s+(?P<when>.+)$|"
+                   r"^wecker\s+(?:auf|für|um|stellen auf|stellen für)\s+(?P<when2>.+)$", re.I)
+SUN = re.compile(r"^(?:wann|um wie ?viel uhr) geht (?:heute )?die sonne (?P<dir>auf|unter)(?: heute)?$|"
+                 r"^(?:wann ist (?:heute )?(?:der )?)?sonnen(?P<dir2>aufgang|untergang)(?: heute)?$")
 WAKE_ME = re.compile(r"^(?:weck|wecke)\s+mich\s+(?P<when>.+)$", re.I)
 REMIND = re.compile(r"^(?:erinnere|erinner|erinnre)\s+mich\s+(?P<rest>.+)$", re.I)
 TIMER_LIST = re.compile(r"^(?:wie (?:lange|viel zeit)\s+(?:läuft|hat|dauert)\s+(?:der|mein|den)\s+timer(?:\s+noch)?|"
@@ -443,6 +448,8 @@ NEWS = re.compile(r"^(?:(?:die )?(?:neuesten |aktuellen |letzten )?(?:nachrichte
 
 
 def _weather(simple: str) -> FastPathMatch | None:
+    if m := SUN.match(simple):
+        return FastPathMatch("info.weather", {"days": 1}, 0.94, "sun", {"sun": "rise" if (m["dir"] or m["dir2"]).startswith("auf") else "set"})
     m = WEATHER.match(simple)
     if not m:
         return None
@@ -519,6 +526,7 @@ RULE_LIST = re.compile(r"^welche (?:regeln|wenn dann regeln|wenn-dann-regeln) (?
 RULE_CANCEL = re.compile(r"^(?:lösche|lösch|beende|entferne) (?:alle )?(?:meine )?(?:regeln|wenn dann regeln|wenn-dann-regeln)$")
 WINDOW = [
     ("show_desktop", re.compile(r"^(?:zeig(?:e)? (?:mir )?den desktop|alle fenster (?:minimieren|verkleinern)|desktop anzeigen|"
+                                r"(?:minimier|minimiere|verkleinere?) alle fenster|"
                                 r"schreibtisch anzeigen)$")),
     ("snap_left", re.compile(r"^(?:das )?fenster (?:nach )?links (?:andocken|anordnen|schieben)$|^(?:dock|docke) (?:das )?fenster links(?: an)?$")),
     ("snap_right", re.compile(r"^(?:das )?fenster (?:nach )?rechts (?:andocken|anordnen|schieben)$|^(?:dock|docke) (?:das )?fenster rechts(?: an)?$")),
@@ -572,7 +580,22 @@ STATIONS = (r"(?:(?:rock )?antenne(?: \w+)?|1 ?live|eins ?live|bayern ?[1-4]|swr
 RADIO_STATION = re.compile(rf"^(?:(?:spiel|spiele|hör|höre|starte|start|schalt|schalte|wechsel|wechsle|mach|mache)\s+)?(?:(?:mir|bitte)\s+)?"
                            rf"(?:(?:auf|zu|zum|für)\s+)?(?:(?:den\s+)?sender\s+|das\s+radio\s+|radio\s+)?(?P<station>{STATIONS})"
                            r"(?:\s+(?:an|ein|ab|hier|am pc|im browser|auf dem pc))?$")  # auch nur „Bayern 3.“ als Antwort auf „Welchen Sender?“
-RADIO_STOP = re.compile(r"^(?:radio|musik) (?:aus|stopp|stoppen|beenden)$|^(?:schalte|schalt|mach) (?:das )?radio aus$|^stopp(?:e)? (?:das )?radio$")
+RADIO_STOP = re.compile(r"^(?:radio|musik|mucke) (?:aus|stopp|stoppen|beenden)$|^(?:schalte|schalt|mach) (?:das |die )?(?:radio|musik|mucke) aus$|"
+                        r"^stopp(?:e)? (?:das )?radio$")
+# „Spiel Musik“ ohne Sender: zuletzt gehörter oder Lieblingssender (radio.RadioMemory)
+MUSIC = re.compile(r"^(?:spiel|spiele|mach|starte|schalte?)(?: mal| doch| uns)* (?:(?:etwas|ein bisschen|ein wenig|ein paar) )?"
+                   r"(?:musik|mucke|radio|meinen (?:lieblings)?sender|meinen lieblingsradiosender)(?: an| ein| ab)?$|"
+                   r"^ich (?:hätte|möchte|will|würde) (?:gern |gerne )?(?:etwas |ein bisschen )?musik(?: hören)?(?: haben)?$|"
+                   r"^(?:musik|radio|mucke) (?:an|bitte|einschalten)$|^(?:mein lieblingssender|lieblingssender)$")
+RADIO_NEXT = re.compile(r"^(?:nächster|anderer|neuer) sender$|^(?:spiel |schalt(?:e)? (?:auf )?|mach )?(?:einen |den )?"
+                        r"(?:nächsten|anderen) sender(?: bitte| an)?$|^(?:wechsel|wechsle|wechsele) (?:den )?sender$|^sender weiter$")
+RADIO_FAV_ADD = re.compile(r"^(?:merk|merke|speicher|speichere) (?:dir )?(?:diesen|den|deinen|den aktuellen) (?:sender|radiosender)"
+                           r"(?: als (?:favorit|lieblingssender))?$|^(?:diesen|den) sender (?:merken|speichern|als favorit)$|"
+                           r"^(?:das|der) ist (?:mein|ein) lieblingssender$")
+RADIO_FAV_LIST = re.compile(r"^(?:welche|was sind) (?:meine )?(?:lieblings)?sender(?: habe ich)?$|^meine (?:lieblings)?sender$|"
+                            r"^(?:zeig|zeige|nenn) (?:mir )?meine (?:lieblings)?sender$")
+RADIO_FAV_REMOVE = re.compile(r"^(?:entferne|lösch|lösche) (?:diesen |den )?sender(?: aus den favoriten)?$|"
+                              r"^(?:entferne|lösch|lösche) (?P<station>.+?) aus (?:den|meinen) (?:favoriten|lieblingssendern)$")
 FOCUS = re.compile(r"^(?:(?:starte|start) (?:einen )?)?(?:fokus(?:modus)?|konzentration)(?: für| mit)? ?(?P<n>\d{1,3}) ?minuten?$|^pomodoro(?: starten)?$")
 
 
@@ -640,6 +663,17 @@ def _calc(simple: str) -> FastPathMatch | None:
 def _media(simple: str) -> FastPathMatch | None:
     if RADIO_STOP.match(simple):
         return FastPathMatch("media.radio_stop", {}, 0.95, "radio_stop")
+    if MUSIC.match(simple):
+        return FastPathMatch("media.radio", {}, 0.93, "radio_default")
+    if RADIO_NEXT.match(simple):
+        return FastPathMatch("media.radio_next", {}, 0.93, "radio_next")
+    if RADIO_FAV_ADD.match(simple):
+        return FastPathMatch("media.radio_favorite", {"action": "add"}, 0.93, "radio_favorite")
+    if RADIO_FAV_LIST.match(simple):
+        return FastPathMatch("media.radio_favorite", {"action": "list"}, 0.93, "radio_favorite")
+    if m := RADIO_FAV_REMOVE.match(simple):
+        station = {"station": m["station"]} if m["station"] else {}
+        return FastPathMatch("media.radio_favorite", {"action": "remove", **station}, 0.93, "radio_favorite")
     if (m := RADIO_STATION.match(simple)) and not re.search(r"\b(?:in der|im|in dem|ins|auf dem|auf der|in die|in den)\b", m["station"]):
         return FastPathMatch("media.radio", {"station": m["station"].strip()}, 0.93, "radio_browser")
     if (m := RADIO_BROWSER.match(simple)) and not re.search(r"\b(?:in der|im|in dem|ins|auf dem|auf der|in die|in den)\b", m["station"]):
@@ -649,6 +683,40 @@ def _media(simple: str) -> FastPathMatch | None:
         if 1 <= minutes <= 180:
             return FastPathMatch("timer.start", {"duration_s": minutes * 60, "label": "Fokus"}, 0.93, "timer", {"seconds": minutes * 60})
     return None
+
+
+def _alarm_time(when: str, now: datetime) -> datetime | None:
+    """„halb sieben“, „7“, „6:30“ für den Wecker: der nächste solche Zeitpunkt am Morgen, außer „abends“/„nachmittags“ steht dabei."""
+    when = re.sub(r"^(?:auf|für|um)\s+", "", when.strip())
+    parsed = parse_when(f"um {when}", now) or parse_when(when, now)
+    if parsed is None:
+        return None
+    at = parsed.at
+    if at.hour >= 12 and not re.search(r"abend|nachmittag|mittag|\b(?:1[2-9]|2[0-3])\b", when):
+        at = at.replace(hour=at.hour - 12)
+        if at <= now:
+            at += timedelta(days=1)
+    return at
+
+
+def _polite(text: str) -> str:
+    """„Kannst du bitte das Licht im Wohnzimmer einschalten?“ -> „schalte das Licht im Wohnzimmer ein“."""
+    plain = re.sub(r"[.!?]+$", "", _PREFIX.sub("", text.strip())).strip()
+    m = POLITE.match(plain)
+    if not m or re.search(r"\b(?:und|oder|dann)\b", m["rest"], re.I):
+        return text
+    rest, verb = m["rest"].strip(" ,"), m["verb"].lower()
+    front, particle = POLITE_VERBS[verb]
+    return f"{front} {rest}{' ' + particle if particle else ''}"
+
+
+POLITE = re.compile(r"^(?:kannst|könntest|würdest|kann|magst|willst) (?:du|sie)\s+(?:mir\s+|uns\s+)?(?:(?:bitte|mal|eben|kurz|doch)\s+)*"
+                    r"(?P<rest>.+?)\s+(?P<verb>einschalten|ausschalten|anschalten|anmachen|ausmachen|öffnen|starten|spielen|"
+                    r"stellen|schließen|zeigen|stoppen|beenden|leeren|sperren)$", re.I)
+POLITE_VERBS = {"einschalten": ("schalte", "ein"), "ausschalten": ("schalte", "aus"), "anschalten": ("schalte", "an"),
+                "anmachen": ("mach", "an"), "ausmachen": ("mach", "aus"), "öffnen": ("öffne", ""), "starten": ("starte", ""),
+                "spielen": ("spiel", ""), "stellen": ("stell", ""), "schließen": ("schließe", ""), "zeigen": ("zeig", ""),
+                "stoppen": ("stoppe", ""), "beenden": ("beende", ""), "leeren": ("leere", ""), "sperren": ("sperre", "")}
 
 
 def _clock(h: str | None, m: str | None, default: str) -> str:
@@ -734,6 +802,9 @@ VISION = re.compile(r"^(?:was siehst du(?: gerade| hier| da)?|was ist (?:das hie
                     r"(?:wie )?sehe ich (?:aus|gut aus)|kannst du (?:mich|das) sehen)$")
 # Systemmonitor und feste Systemaktionen (normalisierte Äußerung)
 SYSMON = [
+    ("battery", re.compile(r"^(?:wie (?:viel|voll ist) (?:der |mein )?akku(?: habe ich| ist)?(?: noch)?(?: da| übrig| drin)?|"
+                           r"wie viel akku habe ich(?: noch)?|akku ?stand|wie ist (?:der|mein) akku ?stand|"
+                           r"wie voll ist (?:der|mein) akku|wie lange hält (?:der|mein) akku(?: noch)?|akku)$")),
     ("cpu", re.compile(r"^(?:wie (?:hoch|stark|sehr) ist (?:die |der )?(?:cpu|prozessor)(?:[- ]?auslastung| ausgelastet)?|"
                        r"(?:cpu|prozessor)[- ]?auslastung|wie ist die (?:cpu|prozessor)[- ]?auslastung|"
                        r"wie ausgelastet ist (?:der pc|der rechner|die cpu|der prozessor))$")),
@@ -767,6 +838,14 @@ STATUS = re.compile(r"^(?:status|systemstatus|status ?bericht|wie ist der status
 DAY_PLAN = re.compile(r"^(?:(?:was ist (?:der|mein) )?(?:tages)?plan für (?P<a>morgen|heute)|tagesplan|"
                       r"was steht (?P<b>morgen|heute) an|wie sieht mein tag (?P<c>morgen|heute) aus|"
                       r"was habe ich (?P<d>morgen|heute) vor)$")
+SPELL = re.compile(r"^(?:buchstabier|buchstabiere|wie schreibt man|wie buchstabiert man|wie wird) (?:das wort )?(?P<word>[\wäöüß'-]{1,40})(?: geschrieben)?$")
+_LANG = r"(?P<lang>englisch|französisch|spanisch|italienisch|türkisch|polnisch|niederländisch|holländisch|portugiesisch|russisch|" \
+        r"griechisch|kroatisch|schwedisch|dänisch|tschechisch|ukrainisch|japanisch|chinesisch|arabisch|deutsch)"
+TRANSLATE = [re.compile(r"^(?:übersetz|übersetze)(?: mir)?(?: bitte)? (?P<text>.+?) (?:auf|ins|in) " + _LANG + r"$"),
+             re.compile(r"^(?:was heißt|was bedeutet|wie sagt man) (?P<text>.+?) (?:auf|in) " + _LANG + r"$")]
+DAY_REVIEW = re.compile(r"^(?:tagesrückblick|tages ?bilanz|rückblick(?: auf (?:heute|den tag))?|wie war (?:mein|unser) tag|"
+                        r"was (?:habe ich|haben wir|hast du) heute (?:alles )?(?:gemacht|erledigt)|was war heute (?:alles )?los|"
+                        r"fass(?:e)? (?:meinen|den) tag zusammen)$")
 CONVERSATION = [
     ("help", re.compile(r"^(?:kannst du mir helfen|können sie mir helfen|hilf mir|hilfe|ich brauche (?:deine |ihre )?hilfe)$")),
     ("thanks", re.compile(r"^(?:danke(?: schön| sehr| dir| ihnen)?|dankeschön|vielen dank|herzlichen dank|merci)$")),
@@ -788,8 +867,12 @@ CONVERSATION = [
     ("identity", re.compile(r"^(?:wer bist du|was bist du|stell dich vor)$")),
     ("capabilities", re.compile(r"^(?:was kannst du(?: alles)?(?: tun)?|was sind deine fähigkeiten|wobei kannst du helfen)$")),
     ("name", re.compile(r"^(?:wie heiße ich|wer bin ich|weißt du wie ich heiße|kennst du meinen namen)$")),
-    ("time", re.compile(r"^(?:wie spät ist es|wie viel uhr ist es|wieviel uhr ist es|uhrzeit)$")),
-    ("date", re.compile(r"^(?:welcher tag ist heute|welches datum (?:ist|haben wir)(?: heute)?|was ist heute für ein tag|datum)$")),
+    ("time", re.compile(r"^(?:wie spät ist es(?: gerade| jetzt)?|wie (?:viel|spät) (?:uhr )?haben wir(?: gerade| jetzt)?|"
+                        r"wie ?viel uhr ist es(?: gerade| jetzt)?|wie ?viel uhr haben wir|(?:sag mir )?(?:die )?uhrzeit|"
+                        r"was ist die uhrzeit|weißt du wie spät es ist)$")),
+    ("date", re.compile(r"^(?:welcher tag ist heute|welches datum (?:ist|haben wir)(?: heute)?|was ist heute für ein tag|datum|"
+                        r"(?:den|der) wievielte(?:n)? (?:haben wir|ist)(?: heute)?|welchen tag haben wir(?: heute)?|"
+                        r"welcher wochentag ist (?:heute|es)|was für ein tag ist heute|(?:sag mir )?das datum)$")),
     ("hear_check", re.compile(r"^(?:(?:kannst|verstehst|hörst) du mich|(?:können|verstehen|hören) sie mich|"
                               r"hört man mich|hörst du)(?: (?:jetzt|nun|gut|besser|wieder|richtig|überhaupt|noch))*"
                               r"(?: (?:verstehen|hören))?$|^(?:test|testen|mikrofon ?test|mikrotest|eins zwei(?: drei)?|"
@@ -883,6 +966,7 @@ class FastPath:
 
     def match(self, text: str, default_area: str | None = None, now: datetime | None = None) -> FastPathMatch | None:
         now = now if now is not None and now.tzinfo is not None else (now or datetime.now()).astimezone()
+        text = _polite(text)
         if found := self._match_time(_time_text(text), now):
             return found
         return self._match_rest(text, default_area)
@@ -894,6 +978,10 @@ class FastPath:
                 label = _timer_label(m.groupdict().get("label"), m.groupdict().get("label2"))
                 return FastPathMatch("timer.start", {"duration_s": seconds, **({"label": label} if label else {})},
                                      0.95, "timer", {"seconds": seconds})
+        if m := ALARM.match(plain):
+            if at := _alarm_time(m["when"] or m["when2"], now):
+                return FastPathMatch("reminder.create", {"text": "Aufstehen", "at": at.isoformat()}, 0.93,
+                                     "wake_me", {"at": at.isoformat()})
         if m := WAKE_ME.match(plain):
             if when := parse_when(m["when"], now):
                 return FastPathMatch("reminder.create", {"text": "Aufstehen", "at": when.at.isoformat()}, 0.93,
@@ -1010,6 +1098,13 @@ class FastPath:
                 return FastPathMatch("pc.system_action", {"name": name}, 0.93, "system_action", {"name": name})
         if STATUS.match(simple):
             return FastPathMatch("system.status", {}, 0.97, "status")
+        if m := SPELL.match(simple):
+            return FastPathMatch("info.spell", {"word": m["word"]}, 0.94, "spell")
+        for pattern in TRANSLATE:
+            if (m := pattern.match(simple)) and len(m["text"].split()) <= 40:
+                return FastPathMatch("info.translate", {"text": m["text"].strip(" ,"), "language": m["lang"]}, 0.93, "translate")
+        if DAY_REVIEW.match(simple):
+            return FastPathMatch("assistant.day_review", {}, 0.95, "day_review")
         if m := DAY_PLAN.match(simple):
             day = next((v for v in m.groups() if v), "morgen")
             return FastPathMatch("assistant.day_plan", {"day": "tomorrow" if day == "morgen" else "today"}, 0.95,

@@ -139,6 +139,7 @@
         <button type="button" role="tab" id="tab-home" aria-controls="panel-home" aria-selected="false">Smart Home</button>
         <button type="button" role="tab" id="tab-protocols" aria-controls="panel-protocols" aria-selected="false">Protokolle</button>
         <button type="button" role="tab" id="tab-devices" aria-controls="panel-devices" aria-selected="false">Geräte</button>
+        <button type="button" role="tab" id="tab-memory" aria-controls="panel-memory" aria-selected="false">Gedächtnis</button>
       </div>
 
       <section class="tab-panel" id="panel-general" role="tabpanel" aria-labelledby="tab-general">
@@ -345,6 +346,15 @@
             <button class="btn" type="button" id="proto-cancel">Abbrechen</button>
           </div>
         </div>
+      </section>
+
+      <section class="tab-panel" id="panel-memory" role="tabpanel" aria-labelledby="tab-memory" hidden>
+        <p class="hint">Was JARVIS sich gemerkt hat – durch „Merk dir, dass …“ oder aus Gesprächen. Sie können jeden
+          Eintrag ändern oder löschen. Sensibles (z. B. Gesundheit) zeigt diese Liste nicht.</p>
+        <p class="form-error" id="mem-error" hidden></p>
+        <input id="mem-filter" type="search" placeholder="Suchen …" aria-label="Einträge durchsuchen">
+        <ul class="models memories" id="mem-list"></ul>
+        <p class="hint" id="mem-empty" hidden>Noch nichts gemerkt. Sagen Sie zum Beispiel „Merk dir, dass ich meinen Kaffee schwarz trinke“.</p>
       </section>
 
       <section class="tab-panel" id="panel-devices" role="tabpanel" aria-labelledby="tab-devices" hidden>

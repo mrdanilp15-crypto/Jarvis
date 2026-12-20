@@ -536,6 +536,55 @@ paths:
       responses:
         "200": { description: Gelöscht }
         "404": { $ref: "#/components/responses/Problem" }
+  /v1/settings/memory:
+    get:
+      tags: [Einstellungen]
+      summary: Was JARVIS sich gemerkt hat (eigene Einträge und Haushaltswissen, ohne Sensibles)
+      operationId: listMemory
+      responses:
+        "200":
+          description: Einträge, neueste zuerst
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  memories:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        content: { type: string }
+                        household: { type: boolean }
+                        created_at: { type: string, format: date-time }
+  /v1/settings/memory/{memory_id}:
+    put:
+      tags: [Einstellungen]
+      summary: Eintrag ändern
+      operationId: editMemory
+      parameters:
+        - { name: memory_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties: { content: { type: string, minLength: 2, maxLength: 500 } }
+      responses:
+        "200": { description: Geändert (neue ID) }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [Einstellungen]
+      summary: Eintrag löschen
+      operationId: removeMemory
+      parameters:
+        - { name: memory_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Gelöscht }
+        "404": { $ref: "#/components/responses/Problem" }
   /v1/settings/devices:
     get:
       tags: [Einstellungen]

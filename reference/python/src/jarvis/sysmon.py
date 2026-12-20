@@ -124,7 +124,7 @@ def register_sysmon_capabilities(registry: ToolRegistry, hub: AgentHub | None) -
         description=("Liest Prozessor-Auslastung, Arbeitsspeicher, freien Speicherplatz, Netz-Durchsatz, Temperaturen, "
                      "Grafikkarte und Akku des PCs. focus: cpu | memory | disk | temperature | gpu | network | all."),
         input_schema={"type": "object", "additionalProperties": False, "properties": {
-            "focus": {"enum": ["cpu", "memory", "disk", "temperature", "gpu", "network", "all"]},
+            "focus": {"enum": ["cpu", "memory", "disk", "temperature", "gpu", "network", "battery", "all"]},
         }},
         handler=monitor,
     ))

@@ -117,9 +117,31 @@ def _kind(word: str) -> str:
     return "DJ" if word.lower() == "dj" else word[:1].upper() + word[1:]
 
 
+# Faktenfragen („Wie hoch ist der Eiffelturm?“): erst nachschlagen, dann antwortet das Modell mit den Quellen
+FACTS = [re.compile(p, re.I) for p in (
+    r"^wie\s+(?:hoch|groß|lang|alt|schwer|tief|breit|schnell|weit weg|weit entfernt)\s+(?:ist|sind|war|waren|wird|wurde)\s+(?P<q>.+)$",
+    r"^wann\s+(?:wurde|wurden|ist|sind|war|waren)\s+(?P<q>.+?)\s+(?:geboren|gegründet|erfunden|gebaut|erbaut|gestorben|"
+    r"entdeckt|eröffnet|veröffentlicht|erschienen|gegründet worden|erfunden worden)$",
+    r"^wann\s+(?:war|begann|endete|fand)\s+(?P<q>.+?)(?:\s+statt)?$",
+    r"^wo\s+(?:liegt|liegen|befindet sich|steht)\s+(?P<q>.+)$",
+    r"^wie\s*viele\s+einwohner\s+(?:hat|haben|hatte)\s+(?P<q>.+)$",
+    r"^(?:was ist die hauptstadt von|wie heißt die hauptstadt von)\s+(?P<q>.+)$",
+    r"^wer\s+(?:hat|haben)\s+(?P<q>.+?)\s+(?:erfunden|gegründet|geschrieben|gemalt|entdeckt|komponiert|gebaut|gedreht)$",
+)]
+_FACT_SKIP = re.compile(r"^(?:ich|du|er|ihn|ihm|ihr|man|sie|es|wir|dieser|diese|dieses|mein|meine|meinen|meiner|dein|deine|unser|unsere|der nächste|die nächste|"
+                        r"das nächste|hier)\b|^(?:das|dies|es|der|die)$", re.I)
+
+
 def knowledge_question(text: str) -> Question | None:
     """Wissensfrage nach einem Namen oder Begriff? („Wer ist ARTERIION?“, „Was ist ein Transistor?“)"""
     cleaned = _clean(text)
+    for pattern in FACTS:
+        if m := pattern.match(cleaned):
+            q = m["q"].strip(" -")
+            if _FACT_SKIP.match(q) or _TOOL_WORDS.search(q) or _MATH.search(q) or len(q.split()) > 6:
+                return None
+            q = re.sub(r"^(?:der|die|das|den|dem|des)\s+(?=\S)", "", q, flags=re.I)
+            return Question(q, None, direct=False)
     for asks_directly, pattern in QUESTIONS:
         if m := pattern.match(cleaned):
             who = asks_directly and m["w"].lower() == "wer"

@@ -219,7 +219,7 @@ def test_station_names_work_as_answers(text, station):
     assert found.capability == "media.radio" and found.arguments == {"station": station}
 
 
-@pytest.mark.parametrize("text", ["Mach das Licht an", "Mach Musik an", "Schalt auf Kanal 5", "Bayern gewinnt heute", "Wechsle das Thema"])
+@pytest.mark.parametrize("text", ["Mach das Licht an", "Schalt auf Kanal 5", "Bayern gewinnt heute", "Wechsle das Thema"])
 def test_other_phrases_are_not_stations(text):
     found = FastPath({}).match(text)
     assert found is None or found.capability != "media.radio"

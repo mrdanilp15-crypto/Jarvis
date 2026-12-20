@@ -86,7 +86,7 @@ def test_pc_fast_path(text, capability, arguments):
 
 @pytest.mark.parametrize("text", [
     "Öffne die Haustür", "Was ist ein Browser?", "Öffne das Fenster im Bad", "Kannst du mir das Wetter zeigen?",
-    "Spiel Musik", "Kannst du das Licht anmachen?", "Wie spät ist es?",
+    "Wie spät ist es?",
 ])
 def test_pc_fast_path_ignores_other_requests(text):
     assert FastPath({}, {}).match(text) is None

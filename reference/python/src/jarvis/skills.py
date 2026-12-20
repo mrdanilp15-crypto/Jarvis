@@ -19,7 +19,7 @@ Calendar = Callable[[date, InvocationContext], Awaitable[list[str]]]
 
 
 def register_assistant_capabilities(registry: ToolRegistry, *, probes: Probes, weather: Weather | None = None,
-                                    calendar: Calendar | None = None) -> None:
+                                    calendar: Calendar | None = None, activity: Any = None) -> None:
     async def status(args: dict[str, Any], ctx: InvocationContext) -> Any:
         return {"components": probes()}
 
@@ -48,6 +48,18 @@ def register_assistant_capabilities(registry: ToolRegistry, *, probes: Probes, w
             result["forecast"], result["location"] = forecast[index], data.get("location", location)
         return result
 
+    async def day_review(args: dict[str, Any], ctx: InvocationContext) -> Any:
+        """Abends: was heute erledigt wurde (gezählt) und was morgen ansteht."""
+        tomorrow = await day_plan({"day": "tomorrow", **({"location": args["location"]} if args.get("location") else {})}, ctx)
+        return {"today": activity.on() if activity is not None else {}, "tomorrow": tomorrow}
+
+    registry.register(Capability(
+        name="assistant.day_review", domain="assistant", risk_class="R0", timeout_s=25.0,
+        description="Tagesrückblick: was JARVIS heute erledigt hat und was morgen ansteht (Termine, Wetter).",
+        input_schema={"type": "object", "additionalProperties": False, "properties": {
+            "location": {"type": "string", "minLength": 2, "maxLength": 100}}},
+        handler=day_review,
+    ))
     registry.register(Capability(
         name="system.status", domain="system", risk_class="R0",
         description="Prüft den Zustand von JARVIS (Sprachmodell, PC-Steuerung, Stimme) und meldet Einschränkungen.",

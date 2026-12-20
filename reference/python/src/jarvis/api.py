@@ -67,6 +67,7 @@ class Container:
     protocols: Any = None  # Protokolle („Protokoll Gute Nacht“, protocols.ProtocolStore)
     calendar: Any = None  # Kalender (agenda.CalendarService) – für den nächsten Termin in der Begrüßung
     devices: Any = None  # gekoppelte Raumgeräte (devices.DeviceRegistry)
+    memory: Any = None  # Gedächtnis (memory.MemoryService) – im Zahnrad ansehen, ändern, löschen
     wake: Any = None  # rooms.WakeArbiter: bei mehreren Geräten antwortet nur das nächste
 
     async def run_turn(self, req: TurnRequest, *, channel: str, on_text: OnText | None = None,
@@ -126,6 +127,10 @@ def turn_to_json(result: TurnResult) -> dict[str, Any]:
 
 class ClaudeKeyIn(BaseModel):
     api_key: str = Field(min_length=10, max_length=300, description="Anthropic-API-Schlüssel (sk-ant-…)")
+
+
+class MemoryIn(BaseModel):
+    content: str = Field(min_length=2, max_length=500, examples=["Ich trinke meinen Kaffee schwarz"])
 
 
 class ProtocolIn(BaseModel):
@@ -411,6 +416,36 @@ def create_app(container: Container) -> FastAPI:
         if not protocol_store().remove(protocol_id):
             raise JarvisError("JRV-NFD-001", f"Protokoll {protocol_id} unbekannt")
         return {"removed": protocol_id}
+
+    def memory_service() -> Any:
+        if container.memory is None:
+            raise JarvisError("JRV-NFD-001", "Das Gedächtnis ist in dieser Installation nicht eingerichtet")
+        return container.memory
+
+    def memory_user(who: Principal) -> str | None:
+        return who.actor.split(":", 1)[1] if who.actor.startswith("user:") else None
+
+    @app.get("/v1/settings/memory", tags=["Einstellungen"])
+    async def list_memory(who: Principal = Depends(principal)) -> dict:
+        """Was JARVIS sich gemerkt hat (eigene Einträge und Haushaltswissen, ohne Sensibles), neueste zuerst."""
+        items = await memory_service().everything(user_id=memory_user(who), limit=200)
+        return {"memories": [{"id": i.id, "content": i.content, "household": i.user_id is None,
+                              "created_at": i.created_at.isoformat()} for i in items]}
+
+    @app.put("/v1/settings/memory/{memory_id}", tags=["Einstellungen"])
+    async def edit_memory(memory_id: str, body: MemoryIn, who: Principal = Depends(principal)) -> dict:
+        service, user = memory_service(), memory_user(who)
+        old = service.store.items.get(memory_id) if hasattr(service.store, "items") else None
+        if old is None or not await service.store.forget(memory_id, user_id=user):
+            raise JarvisError("JRV-NFD-001", f"Eintrag {memory_id} unbekannt")
+        item = await service.remember(body.content.strip(), user_id=old.user_id)
+        return {"memory": {"id": item.id, "content": item.content, "household": item.user_id is None}}
+
+    @app.delete("/v1/settings/memory/{memory_id}", tags=["Einstellungen"])
+    async def remove_memory(memory_id: str, who: Principal = Depends(principal)) -> dict:
+        if not await memory_service().store.forget(memory_id, user_id=memory_user(who)):
+            raise JarvisError("JRV-NFD-001", f"Eintrag {memory_id} unbekannt")
+        return {"removed": memory_id}
 
     def rooms() -> list[dict[str, str]]:
         index = getattr(container.smarthome, "index", None)
