@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.14.6"
+STYLE_VERSION = "2.15.0"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -603,11 +603,12 @@ class PlainStyle:
             if added:
                 parts.append(f"{', '.join(verbatim(a[:1].upper() + a[1:]) for a in added)} steht jetzt auf {article} {name}.")
             if known:
-                parts.append(f"{', '.join(verbatim(k) for k in known)} stand schon drauf.")
+                parts.append(f"{', '.join(verbatim(k[:1].upper() + k[1:]) for k in known)} "
+                             f"{'standen' if len(known) > 1 else 'stand'} schon drauf.")
             return very_well, " ".join(parts) or "Da war nichts zu notieren."
         if capability == "lists.remove":
             if result.get("removed"):
-                return very_well, f"{verbatim(result['removed'])} ist von {article} {name} gestrichen."
+                return very_well, f"{verbatim(result['removed'][:1].upper() + result['removed'][1:])} ist von {article} {name} gestrichen."
             return "", f"{verbatim(result.get('wanted', ''))} steht nicht auf {article} {name}."
         if capability == "lists.clear":
             return very_well, f"{article.capitalize()} {name} ist leer."

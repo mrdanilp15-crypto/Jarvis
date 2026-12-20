@@ -622,6 +622,47 @@ def create_app(container: Container) -> FastAPI:
         return {"checks": [{k: v for k, v in c.items() if k != "problem"} for c in checks],
                 "text": style.finalize(text), "weather": weather}
 
+    @app.get("/v1/hud", tags=["System"])
+    async def hud(who: Principal = Depends(principal)) -> dict:
+        """Seitenleisten der Oberfläche: Systemwerte, laufende Timer, nächster Termin (jeweils None, wenn nicht da)."""
+        from .tools import InvocationContext
+
+        registry = getattr(container.orchestrator, "registry", None)
+        ctx = InvocationContext(correlation_id="hud", actor=who.actor, area=getattr(who, "area", None))
+
+        async def run(name: str, args: dict[str, Any]) -> Any:
+            cap = registry.get(name) if registry is not None else None
+            if cap is None:
+                return None
+            try:
+                return await asyncio.wait_for(cap.handler(args, ctx), timeout=4)
+            except Exception:  # Anzeige ist Beiwerk – fehlende Werte bleiben leer
+                return None
+
+        system, timers = await asyncio.gather(run("system.monitor", {"focus": "all"}), run("timer.list", {}))
+        sysinfo = None
+        if isinstance(system, dict):
+            gpu = (system.get("gpus") or [None])[0]
+            sysinfo = {"cpu": system.get("cpu_percent"),
+                       "ram": round(100 * system["memory_used_gb"] / system["memory_total_gb"])
+                       if system.get("memory_total_gb") else None,
+                       "gpu": gpu.get("percent") if isinstance(gpu, dict) else None,
+                       "net_down": system.get("net_down_mbit"), "battery": (system.get("battery") or {}).get("percent")}
+        next_event = None
+        if container.calendar is not None:
+            from datetime import timedelta
+
+            from .agenda import describe
+
+            try:
+                now = container.situation(who, "text").now
+                upcoming = [e for e in await container.calendar.between(now, now + timedelta(hours=24)) if not e.all_day]
+                next_event = describe(upcoming[0], container.calendar.tz) if upcoming else None
+            except Exception:
+                next_event = None
+        return {"system": sysinfo, "timers": (timers or {}).get("alarms", []) if isinstance(timers, dict) else [],
+                "next_event": next_event}
+
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:
         # Browser können beim WebSocket-Handshake keine Header setzen -> kurzlebiges Token als Query-Parameter

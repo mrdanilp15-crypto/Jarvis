@@ -20,6 +20,7 @@
     protoList: $("#proto-list"), protoNew: $("#proto-new"), protoEdit: $("#proto-edit"), protoName: $("#proto-name"),
     protoTriggers: $("#proto-triggers"), protoSteps: $("#proto-steps"), protoSave: $("#proto-save"),
     protoCancel: $("#proto-cancel"), protoTime: $("#proto-time"), protoDays: $("#proto-days"), protoError: $("#proto-error"),
+    optTheme: $("#opt-theme"), optSide: $("#opt-side"), cmdBtn: $("#cmd-btn"), sideLeft: $("#side-left"), sideRight: $("#side-right"),
     optBoot: $("#opt-boot"), optMorning: $("#opt-morning"), optBarge: $("#opt-barge"), fbCopy: $("#fb-copy"), fbState: $("#fb-state"),
     backupNow: $("#backup-now"),
     homeRemove: $("#home-remove"), roomChip: $("#room-chip"), devNow: $("#dev-now"), devError: $("#dev-error"),
@@ -79,9 +80,24 @@
     wake: store.get("wake", false), location: store.get("location", ""), effect: store.get("effect", "dezent"),
     fx: store.get("fx", "voll"), stt: store.get("stt.v2", "auto"),
     boot: store.get("boot", true), morning: store.get("morning", true), barge: store.get("barge", true),
+    theme: store.get("theme", "auto"), side: store.get("side", true),
     presence: store.get("presence", false), presenceMinutes: Number(store.get("presence.minutes", 20)) || 20,
   };
   document.body.dataset.fx = settings.fx;
+
+  // Farbthema: „auto“ = tagsüber Blau, von 22 bis 6 Uhr gedimmt
+  function applyTheme() {
+    const hour = new Date().getHours();
+    const theme = settings.theme === "auto" ? (hour >= 22 || hour < 6 ? "nacht" : "blau") : settings.theme;
+    if (document.body.dataset.theme !== theme) document.body.dataset.theme = theme;
+  }
+  applyTheme();
+  setInterval(applyTheme, 60000);
+  // Aufbau-Animation beim Öffnen (Ringe und Scan), danach normal
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches && settings.fx !== "aus") {
+    document.body.classList.add("assemble");
+    setTimeout(() => document.body.classList.remove("assemble"), 1700);
+  }
 
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let canListen = Boolean(SpeechRecognition);  // wird true, sobald die lokale Erkennung bereit ist
@@ -188,12 +204,31 @@
     return chip;
   }
 
+  // Aktionen als Symbol mit deutschem Namen statt „media.radio“
+  const CAP_NAMES = {
+    "home.set_light": ["💡", "Licht"], "home.set_climate": ["🌡", "Heizung"], "media.radio": ["📻", "Radio"],
+    "media.radio_stop": ["📻", "Radio aus"], "info.weather": ["⛅", "Wetter"], "info.news": ["📰", "Nachrichten"],
+    "info.time": ["🕒", "Uhrzeit"], "info.stock": ["📈", "Börse"], "timer.start": ["⏱", "Timer"], "timer.list": ["⏱", "Timer"],
+    "timer.cancel": ["⏱", "Timer aus"], "reminder.create": ["🔔", "Erinnerung"], "message.announce": ["📢", "Durchsage"],
+    "system.monitor": ["📊", "Systemwerte"], "pc.system_action": ["🖥", "System"], "web.search": ["🔎", "Websuche"],
+  };
+  const DOMAIN_NAMES = {
+    home: ["🏠", "Haus"], media: ["🎵", "Medien"], pc: ["🖥", "PC"], info: ["ℹ", "Info"], timer: ["⏱", "Timer"],
+    reminder: ["🔔", "Erinnerung"], calendar: ["📅", "Kalender"], mail: ["✉", "Mail"], lists: ["📝", "Liste"],
+    memory: ["🧠", "Gedächtnis"], system: ["⚙", "System"], web: ["🌐", "Web"], message: ["📢", "Durchsage"],
+    knowledge: ["📚", "Wissen"], automation: ["⚡", "Automatik"], assistant: ["✨", "Assistent"],
+  };
+  function capName(capability) {
+    return CAP_NAMES[capability] ?? DOMAIN_NAMES[String(capability).split(".")[0]] ?? ["•", capability];
+  }
+
   function updateChip(chip, action) {
     chip.dataset.actionId = action.action_id;
     chip.dataset.status = action.status;
-    chip.textContent = `${action.capability} · ${STATUS_DE[action.status] ?? action.status}`;
+    const [icon, name] = capName(action.capability);
+    chip.replaceChildren(el("span", "ico", icon), `${name} · ${STATUS_DE[action.status] ?? action.status}`);
     const reason = action.decision?.reason || action.error?.detail || action.error?.title;
-    if (reason) chip.title = reason;
+    chip.title = reason ? `${action.capability}: ${reason}` : action.capability;
   }
 
   function onActionUpdate(action) {
@@ -279,6 +314,7 @@
       const close = button("×", "close", () => this.remove(key));
       close.setAttribute("aria-label", "Schließen");
       card.prepend(close);
+      if (!card.querySelector(":scope > .sheen")) card.append(el("span", "sheen"));
       els.cards.prepend(card);
       const timer = lifetimeMs ? setTimeout(() => this.remove(key), lifetimeMs) : 0;
       this.items.set(key, { card, timer });
@@ -779,6 +815,16 @@
     settings.morning = els.optMorning.checked;
     store.set("morning", settings.morning);
   });
+  els.optTheme.addEventListener("change", () => {
+    settings.theme = els.optTheme.value;
+    store.set("theme", settings.theme);
+    applyTheme();
+  });
+  els.optSide.addEventListener("change", () => {
+    settings.side = els.optSide.checked;
+    store.set("side", settings.side);
+    sideHud.tick();
+  });
   els.optBoot.addEventListener("change", () => {
     settings.boot = els.optBoot.checked;
     store.set("boot", settings.boot);
@@ -1062,12 +1108,16 @@
         } else if (error?.name !== "AbortError") next(error?.name ?? "Fehler");
       };
       audio.addEventListener("error", () => next(`Medienfehler ${audio.error?.code ?? "?"}`));
+      const live = (on) => { this.card?.classList.toggle("live", on); const t = this.card?.querySelector(".live-state"); if (t) t.textContent = on ? "Live" : "Verbinde …"; };
+      audio.addEventListener("playing", () => live(true));
+      ["waiting", "stalled", "pause", "emptied"].forEach((type) => audio.addEventListener(type, () => live(false)));
       audio.src = usable[0];
       audio.play().catch(failed);
       const card = el("section", "card show radio");
       this.card = card;
       card.append(el("p", "kicker", "Radio"));
       const row = el("div", "now");
+      row.append(el("span", "live-state", "Verbinde …"));
       const bars = el("span", "bars");
       for (let i = 0; i < 5; i += 1) bars.append(el("i"));
       row.append(bars, el("b", "", data.station ?? "Radio"), button("Stopp", "btn small", () => this.stop()));
@@ -1777,6 +1827,22 @@
     scrollLog();
   }
 
+  // Kurze Antworten erscheinen wie getippt (die Stimme spricht dabei schon)
+  function typewrite(node, text) {
+    clearInterval(node.typer);
+    if (calm() || text.length > 700) { node.textContent = text; return; }
+    node.textContent = "";
+    node.classList.add("typing");
+    const step = Math.max(1, Math.ceil(text.length / 40));
+    let shown = 0;
+    node.typer = setInterval(() => {
+      shown += step;
+      node.textContent = text.slice(0, shown);
+      scrollLog();
+      if (shown >= text.length) { clearInterval(node.typer); node.classList.remove("typing"); }
+    }, 22);
+  }
+
   function onFinal(result) {
     if (!turn) return;
     const current = endTurn();
@@ -1784,7 +1850,8 @@
     // Gesprochen wurde bereits satzweise während des Streamings (ebenfalls formatiert).
     const finalText = (result.text || "").trim();
     const streamed = current.streamed.trim();
-    current.body.textContent = finalText || streamed || "(keine Antwort)";
+    if (!streamed && finalText) typewrite(current.body, finalText);
+    else current.body.textContent = finalText || streamed || "(keine Antwort)";
 
     if (result.retracted) {  // Server hat den gestreamten Text verworfen (erfundene Links): nicht weitersprechen
       if (!current.muted) { tts.stop(); tts.speak(finalText); }
@@ -2834,6 +2901,8 @@
     els.optFx.value = settings.fx;
     els.optPresence.checked = settings.presence;
     els.optBoot.checked = settings.boot;
+    els.optTheme.value = settings.theme;
+    els.optSide.checked = settings.side;
     els.optMorning.checked = settings.morning;
     els.optBarge.checked = settings.barge;
     els.optBarge.disabled = !canListen;
@@ -3226,7 +3295,7 @@
       const list = el("ol", "boot-checks");
       const bar = el("div", "boot-bar");
       bar.append(el("span"));
-      overlay.append(sub, list, bar);
+      overlay.append(el("div", "scan"), sub, list, bar);
       overlay.addEventListener("click", () => this.finish(overlay));
       document.body.append(overlay);
       const location = settings.location ? `?location=${encodeURIComponent(settings.location)}` : "";
@@ -3531,8 +3600,103 @@
     connect();
   });
 
+  // Seitenleisten: Systemwerte links, Timer und nächster Termin rechts (nur auf breiten Bildschirmen abgefragt)
+  const sideHud = {
+    timer: 0, ticker: 0, data: null,
+    wanted() {
+      return settings.side && Boolean(token) && matchMedia("(min-width: 1180px)").matches && document.visibilityState === "visible";
+    },
+    async tick() {
+      clearTimeout(this.timer);
+      const on = this.wanted();
+      els.sideLeft.hidden = els.sideRight.hidden = !on;
+      if (on) {
+        try { this.data = await api("GET", "/v1/hud"); this.render(); } catch { /* Server alt oder offline */ }
+      }
+      this.timer = setTimeout(() => this.tick(), on ? 5000 : 20000);
+    },
+    gauge(label, value, unit = "%") {
+      const box = el("div", "gauge");
+      const v = Math.max(0, Math.min(100, Number(value) || 0));
+      if (unit === "%" && v >= 90) box.classList.add("crit"); else if (unit === "%" && v >= 75) box.classList.add("hot");
+      box.innerHTML = `<svg viewBox="-40 -40 80 80" aria-hidden="true"><circle r="32" class="track"/>
+        <circle r="32" class="val" pathLength="100" stroke-dasharray="${v.toFixed(1)} 100"/></svg>`;
+      box.append(el("span", "num", unit === "%" ? `${Math.round(value)}%` : `${value}`), el("span", "lbl", label));
+      return box;
+    },
+    render() {
+      const data = this.data ?? {};
+      const sys = data.system;
+      const left = [el("h3", "", "System")];
+      if (sys) {
+        const gauges = el("div", "gauges");
+        if (sys.cpu != null) gauges.append(this.gauge("CPU", sys.cpu));
+        if (sys.ram != null) gauges.append(this.gauge("RAM", sys.ram));
+        if (sys.gpu != null) gauges.append(this.gauge("GPU", sys.gpu));
+        if (sys.battery != null) gauges.append(this.gauge("Akku", sys.battery));
+        left.push(gauges);
+        if (sys.net_down != null) {
+          const row = el("div", "row");
+          row.append(el("span", "", "Netz ↓"), el("b", "", `${sys.net_down} Mbit/s`));
+          left.push(row);
+        }
+      } else left.push(el("p", "empty", "keine Messwerte"));
+      els.sideLeft.replaceChildren(...left);
+      this.renderRight();
+      clearInterval(this.ticker);
+      if ((data.timers ?? []).length) this.ticker = setInterval(() => this.renderRight(), 1000);
+    },
+    renderRight() {
+      const data = this.data ?? {};
+      const right = [el("h3", "", "Timer")];
+      const now = Date.now();
+      const timers = (data.timers ?? []).filter((t) => Date.parse(t.due) > now - 1000).slice(0, 5);
+      if (!timers.length) right.push(el("p", "empty", "keine laufenden"));
+      for (const t of timers) {
+        const left = Math.max(0, Math.round((Date.parse(t.due) - now) / 1000));
+        const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), sec = left % 60;
+        const text = h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+        const row = el("div", left < 60 ? "row soon" : "row");
+        row.append(el("span", "", t.label || (t.kind === "reminder" ? "Erinnerung" : "Timer")), el("b", "", t.kind === "timer" ? text : new Date(t.due).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })));
+        right.push(row);
+      }
+      right.push(el("h3", "", "Nächster Termin"));
+      const ev = data.next_event;
+      if (ev) {
+        const box = el("div", "event");
+        box.append(el("b", "", ev.title), el("span", "", `${ev.date === new Date().toISOString().slice(0, 10) ? "heute" : ev.date} ${ev.time ?? ""}${ev.location ? ` · ${ev.location}` : ""}`));
+        right.push(box);
+      } else right.push(el("p", "empty", "keiner in den nächsten 24 Stunden"));
+      els.sideRight.replaceChildren(...right);
+    },
+  };
+  document.addEventListener("visibilitychange", () => sideHud.tick());
+  matchMedia("(min-width: 1180px)").addEventListener("change", () => sideHud.tick());
+
+  // Kommandozentrale: Vollbild ohne Chat – Kreis, Karten, Seitenleisten (F11 oder Knopf oben)
+  const commandMode = {
+    toggle(on = !document.body.classList.contains("command")) {
+      document.body.classList.toggle("command", on);
+      els.cmdBtn.setAttribute("aria-pressed", String(on));
+      try {
+        if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+        if (!on && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      } catch { /* Vollbild nicht erlaubt: Ansicht wechselt trotzdem */ }
+    },
+  };
+  els.cmdBtn.addEventListener("click", () => commandMode.toggle());
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement && document.body.classList.contains("command")) commandMode.toggle(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "F11") return;
+    event.preventDefault();
+    commandMode.toggle();
+  });
+
   updateComposer();
   roomMode.start();
+  sideHud.tick();
   if (settings.presence && token) presence.start();
   if (homeReturn && token) {  // zurück von der Home-Assistant-Anmeldung: Ergebnis gleich zeigen
     openSettings("home");

@@ -26,6 +26,9 @@
       <span class="dot"></span><span>Kamera</span></button>
     <button class="conn home-chip" id="home-chip" type="button" data-conn="none" hidden title="Smart Home">
       <span class="dot"></span><span id="home-chip-text">Haus</span></button>
+    <button class="icon-btn" id="cmd-btn" type="button" aria-label="Kommandozentrale" title="Kommandozentrale – Vollbild ohne Chat (F11)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+    </button>
     <button class="icon-btn" id="settings-btn" type="button" aria-label="Einstellungen" title="Einstellungen">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     </button>
@@ -34,6 +37,8 @@
   <main class="layout">
     <section class="stage">
       <canvas class="ambient" id="ambient" aria-hidden="true"></canvas>
+      <aside class="hud-side hud-side-left" id="side-left" aria-label="Systemwerte" hidden></aside>
+      <aside class="hud-side hud-side-right" id="side-right" aria-label="Timer und Termine" hidden></aside>
       <button class="hud" id="hud" type="button" aria-label="Mit JARVIS sprechen">
         <svg viewBox="-200 -200 400 400" aria-hidden="true">
           <defs>
@@ -143,6 +148,17 @@
       <label class="field">Ihr Ort (für das Wetter)
         <input id="opt-location" type="text" maxlength="100" placeholder="z. B. Hamburg" autocomplete="address-level2">
       </label>
+      <label class="field">Farbthema
+        <select id="opt-theme">
+          <option value="auto">Automatisch – tagsüber Blau, ab 22 Uhr Nacht</option>
+          <option value="blau">Blau (klassisch)</option>
+          <option value="stark">Rot-Gold (Mark-Rüstung)</option>
+          <option value="gruen">Grün</option>
+          <option value="nacht">Nacht – gedimmt</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="opt-side">
+        <span>Seitenleisten: Systemwerte, Timer und nächster Termin neben dem Kreis (auf breiten Bildschirmen)</span></label>
       <label class="field">Visuelle Effekte
         <select id="opt-fx">
           <option value="voll">voll – Farben, Wetter-Animationen, Partikel</option>

@@ -442,6 +442,29 @@ paths:
       operationId: clearFeedback
       responses:
         "200": { description: Gelöscht }
+  /v1/hud:
+    get:
+      tags: [System]
+      summary: Seitenleisten der Oberfläche – Systemwerte, laufende Timer, nächster Termin
+      operationId: hud
+      responses:
+        "200":
+          description: Fehlende Teile (kein psutil, kein Kalender) sind null bzw. leer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  system:
+                    type: [object, "null"]
+                    properties:
+                      cpu: { type: [integer, "null"] }
+                      ram: { type: [integer, "null"] }
+                      gpu: { type: [integer, "null"] }
+                      net_down: { type: [number, "null"] }
+                      battery: { type: [integer, "null"] }
+                  timers: { type: array, items: { type: object } }
+                  next_event: { type: [object, "null"] }
   /v1/startup:
     get:
       tags: [System]

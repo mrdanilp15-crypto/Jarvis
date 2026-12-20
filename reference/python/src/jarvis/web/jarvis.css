@@ -35,6 +35,24 @@
   --font-ui: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
 
+/* ---------- Farbthemen (vor den Zustandsfarben, damit Zuhören/Denken … weiter gewinnen) ---------- */
+body[data-theme="stark"] {
+  --cyan: #ffb547; --cyan-soft: rgba(255, 181, 71, 0.45); --cyan-faint: rgba(255, 181, 71, 0.13);
+  --line: rgba(255, 96, 72, 0.28); --text: #ffeadb; --muted: #c99a85; --bg: #0a0303; --user: rgba(255, 96, 72, 0.14);
+  --hud: #ffb547; --hud-glow: rgba(255, 120, 60, 0.6); --c-listen: #ffd9a0;
+}
+body[data-theme="gruen"] {
+  --cyan: #3dffa8; --cyan-soft: rgba(61, 255, 168, 0.45); --cyan-faint: rgba(61, 255, 168, 0.12);
+  --line: rgba(61, 255, 168, 0.22); --text: #d8ffec; --muted: #7fbda0; --bg: #010805; --user: rgba(61, 255, 168, 0.12);
+  --hud: #3dffa8; --hud-glow: rgba(61, 255, 168, 0.55); --c-listen: #b5ffd9;
+}
+body[data-theme="nacht"] {
+  --cyan: #3c86ad; --cyan-soft: rgba(60, 134, 173, 0.4); --cyan-faint: rgba(60, 134, 173, 0.12);
+  --line: rgba(60, 134, 173, 0.2); --text: #9fc0cf; --muted: #5e7f8f; --bg: #010205;
+  --hud: #3c86ad; --hud-glow: rgba(60, 134, 173, 0.35);
+}
+body[data-theme="nacht"] .hud svg { opacity: 0.8; }
+
 * { box-sizing: border-box; }
 
 html, body { height: 100%; }
@@ -166,7 +184,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .hud svg {
   width: 100%; height: 100%;
   overflow: visible;
-  filter: drop-shadow(0 0 3px var(--hud-glow)) drop-shadow(0 0 16px var(--hud-glow));
+  filter: drop-shadow(0 0 3px var(--hud-glow)) drop-shadow(0 0 calc(16px + var(--level) * 22px) var(--hud-glow));
   transition: filter 0.4s ease;
 }
 .hud circle, .hud path { fill: none; stroke: currentColor; }
@@ -182,7 +200,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   letter-spacing: 1.5px;
 }
 
-.spin      { animation: spin 90s linear infinite; }
+.spin      { animation: spin 90s linear infinite; scale: calc(1 + var(--level) * 0.035); transition: scale 0.1s linear; }
 .spin-rev  { animation: spin 140s linear infinite reverse; }
 .spin-fast { animation: spin 50s linear infinite; }
 .spin-mid  { animation: spin 70s linear infinite reverse; }
@@ -997,3 +1015,100 @@ body[data-fx="aus"] .bars i { animation: none; height: 70%; }
 .card.compare th { text-align: left; color: var(--muted); font-weight: 500; padding: 2px 8px 6px 0; }
 .card.compare td { padding: 4px 8px 4px 0; border-top: 1px solid var(--line); }
 .card.compare tr.best td { color: var(--ok); font-weight: 600; }
+
+/* ---------- 2.15: Reaktor, Aufbau, Seitenleisten, Kommandozentrale, Chat ---------- */
+body[data-state="idle"] .hud .core-glow { animation: idle-glow 4.5s ease-in-out infinite; }
+@keyframes idle-glow { 50% { opacity: 0.55; } }
+/* Aufbau beim Öffnen: Ringe fahren hoch, ein Scan läuft über die Bühne */
+body.assemble .hud { animation: assemble 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+body.assemble .hud .title { animation: title-flicker 1.5s steps(1) both; }
+body.assemble .stage::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--hud), transparent); box-shadow: 0 0 18px var(--hud-glow);
+  animation: scan-down 1.4s ease-in-out both;
+}
+@keyframes assemble { 0% { opacity: 0; transform: scale(0.55) rotate(-40deg); filter: blur(8px); }
+  60% { opacity: 1; transform: scale(1.04) rotate(4deg); filter: none; } 100% { transform: none; } }
+@keyframes title-flicker { 0%, 40% { opacity: 0; } 45% { opacity: 1; } 50% { opacity: 0.2; } 58%, 100% { opacity: 1; } }
+@keyframes scan-down { from { transform: translateY(0); opacity: 1; } to { transform: translateY(80vh); opacity: 0; } }
+.stage { position: relative; }
+
+/* Seitenleisten neben dem Kreis */
+.stage > .hud-side {
+  position: absolute; top: 6px; width: 168px; display: flex; flex-direction: column; gap: 14px;
+  text-align: left; font-size: 12px; color: var(--muted); animation: rise-in 0.5s ease both; z-index: 1;
+}
+.hud-side[hidden] { display: none; }
+.hud-side-left { left: 0; } .hud-side-right { right: 0; }
+.hud-side h3 { margin: 0 0 6px; font: 600 10px var(--font-hud); letter-spacing: 0.24em; text-transform: uppercase; color: var(--hud);
+  border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.gauge { position: relative; display: grid; place-items: center; }
+.gauge svg { width: 70px; height: 70px; transform: rotate(-90deg); overflow: visible; }
+.gauge circle { fill: none; stroke-width: 5; }
+.gauge .track { stroke: var(--line); }
+.gauge .val { stroke: var(--g, var(--hud)); stroke-linecap: round; transition: stroke-dasharray 0.8s ease;
+  filter: drop-shadow(0 0 4px var(--g, var(--hud-glow))); }
+.gauge .num { position: absolute; top: 22px; font: 600 15px var(--font-hud); color: var(--text); }
+.gauge .lbl { font: 10px var(--font-hud); letter-spacing: 0.18em; text-transform: uppercase; margin-top: 2px; }
+.gauge.hot { --g: var(--warn); } .gauge.crit { --g: var(--danger); }
+.hud-side .row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px dashed var(--cyan-faint); }
+.hud-side .row b { color: var(--text); font: 600 13px var(--font-hud); letter-spacing: 0.04em; }
+.hud-side .row.soon b { color: var(--warn); }
+.hud-side .empty { opacity: 0.6; margin: 2px 0; }
+.hud-side .event b { display: block; color: var(--text); font-size: 13px; }
+@media (max-width: 1179px) { .hud-side { display: none; } }
+body.command .hud-side { top: 40px; }
+
+/* Kommandozentrale: Vollbild, nur Kreis und Karten */
+body.command .log-panel { display: none; }
+body.command .layout { grid-template-columns: minmax(0, 1fr); padding: 8px 32px 24px; }
+body.command { --hud-size: min(68vmin, 640px); }
+body.command .topbar { border-bottom-color: transparent; }
+body.command .topbar .conn, body.command .topbar .weather-chip { opacity: 0.7; }
+body.command .cards { max-width: 760px; }
+#cmd-btn[aria-pressed="true"] { background: var(--cyan-faint); box-shadow: 0 0 10px var(--hud-glow); }
+
+/* Karten: Glas, Leuchtkante, leichtes Anheben */
+.card { transition: transform 0.25s ease, box-shadow 0.25s ease; }
+.card:hover { transform: translateY(-2px);
+  box-shadow: 0 0 36px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 0 20px rgba(0, 0, 0, 0.35); }
+.card > .sheen { position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(115deg, transparent 35%, color-mix(in srgb, var(--accent) 22%, transparent) 50%, transparent 65%);
+  transform: translateX(-100%); animation: sheen 1.2s ease 0.25s 1 both; }
+@keyframes sheen { to { transform: translateX(100%); } }
+body[data-fx="aus"] .card > .sheen { display: none; }
+
+/* Radio: Balken bewegen sich nur, wenn wirklich Ton kommt */
+.card.radio .live-state { font: 10px var(--font-hud); letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
+.card.radio.live .live-state { color: var(--accent); }
+.card.radio:not(.live) .bars i { animation: none; height: 18%; opacity: 0.5; }
+
+/* Chat: weiches Einblenden, Symbole an den Aktionen, Zeitleiste */
+.msg { animation: msg-in 0.28s ease both; }
+@keyframes msg-in { from { opacity: 0; transform: translateY(6px); } }
+.msg.jarvis { position: relative; }
+.msg.jarvis::before { content: ""; position: absolute; left: -3px; top: 26px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--cyan); box-shadow: 0 0 8px var(--hud-glow); }
+.msg .body.typing::after { content: "▍"; color: var(--cyan); animation: blink 0.6s steps(2) infinite; }
+.chip .ico { margin-right: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  body.assemble .hud, body.assemble .hud .title, body.assemble .stage::after, .msg, .card > .sheen { animation: none; }
+}
+
+/* Start-Sequenz wie im Film: Raster, Scan-Linie, Ringe bauen sich nacheinander auf */
+.boot::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.35;
+  background: repeating-linear-gradient(0deg, var(--cyan-faint) 0 1px, transparent 1px 42px),
+    repeating-linear-gradient(90deg, var(--cyan-faint) 0 1px, transparent 1px 42px);
+  -webkit-mask-image: radial-gradient(circle at 50% 42%, #000 0, transparent 65%);
+  mask-image: radial-gradient(circle at 50% 42%, #000 0, transparent 65%); }
+.boot .scan { position: absolute; left: 0; right: 0; top: 0; height: 2px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--cyan), transparent); box-shadow: 0 0 20px var(--cyan);
+  animation: scan-down 2.2s ease-in-out 0.2s infinite; }
+.boot-rings .r4 { animation: ring-in 0.5s ease both; }
+.boot-rings .r3 { animation: ring-in 0.5s ease 0.25s both, spin 3.5s linear infinite; }
+.boot-rings .r2 { animation: ring-in 0.5s ease 0.5s both, spin 14s linear infinite reverse; }
+.boot-rings .r1 { animation: ring-in 0.5s ease 0.75s both, spin 6s linear infinite; }
+.boot-title { animation: title-flicker 1.6s steps(1) 0.6s both; }
+@keyframes ring-in { from { opacity: 0; scale: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .boot .scan { display: none; } }

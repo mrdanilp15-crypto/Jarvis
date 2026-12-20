@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import platform
+import shutil
+import subprocess
 import time
 from typing import Any
 
@@ -77,6 +79,17 @@ def local_snapshot(sample_s: float = 0.4) -> dict[str, Any]:
                 battery = {"percent": round(state.percent), "plugged": bool(state.power_plugged)}
         except OSError:
             pass
+    gpus = []
+    if smi := shutil.which("nvidia-smi"):  # NVIDIA-Grafikkarte (wie der PC-Agent)
+        try:
+            rows = subprocess.run([smi, "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total",
+                                   "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3).stdout
+            for row in rows.strip().splitlines():
+                f = [x.strip() for x in row.split(",")]
+                gpus.append({"name": f[0], "percent": int(f[1]), "celsius": int(f[2]),
+                             "memory_used_gb": round(float(f[3]) / 1024, 1), "memory_total_gb": round(float(f[4]) / 1024, 1)})
+        except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+            gpus = []
     processes = []
     for proc in psutil.process_iter(["name", "memory_info"]):
         try:
@@ -91,7 +104,7 @@ def local_snapshot(sample_s: float = 0.4) -> dict[str, Any]:
         "uptime_hours": round((time.time() - psutil.boot_time()) / 3600, 1),
         "net_down_mbit": round((net_after.bytes_recv - net_before.bytes_recv) * 8 / elapsed / 1e6, 1),
         "net_up_mbit": round((net_after.bytes_sent - net_before.bytes_sent) * 8 / elapsed / 1e6, 1),
-        "disks": disks, "temperatures": temperatures[:6], "gpus": [], "battery": battery, "top_processes": top,
+        "disks": disks, "temperatures": temperatures[:6], "gpus": gpus, "battery": battery, "top_processes": top,
     }
 
 

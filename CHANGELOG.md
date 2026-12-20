@@ -1,5 +1,25 @@
 # Änderungsprotokoll
 
+## Jarvis-Modul 2.15.0 – 2026-12-20
+
+### Neu – Optik
+- **Lebendiger Reaktor:** Das Leuchten und der äußere Ring folgen dem Pegel (Zuhören: Ihre Stimme, Sprechen: JARVIS'
+  Stimme); im Ruhezustand atmet der Kern langsam.
+- **Aufbau beim Öffnen:** Die Ringe fahren hoch, ein Scan läuft über die Bühne. Die Start-Sequenz hat jetzt ein Raster,
+  eine Scan-Linie und Ringe, die sich nacheinander aufbauen.
+- **Karten:** Lichtschimmer beim Erscheinen, Anheben beim Darüberfahren. Die Radio-Balken bewegen sich nur, wenn wirklich
+  Ton kommt („Verbinde …“ → „Live“).
+- **Seitenleisten** (breite Bildschirme): links CPU, RAM, GPU, Akku als Ringanzeigen und Netz-Durchsatz, rechts laufende
+  Timer mit Countdown und der nächste Termin. Neuer Endpunkt `GET /v1/hud`; der Systemmonitor liest die NVIDIA-Grafikkarte
+  jetzt auch ohne PC-Agent (nvidia-smi).
+- **Farbthemen** im Zahnrad: Blau, Rot-Gold (Mark-Rüstung), Grün, Nacht – oder automatisch (ab 22 Uhr gedimmt).
+- **Kommandozentrale:** Knopf oben rechts oder F11 – Vollbild ohne Chat, nur Kreis, Karten und Seitenleisten.
+- **Chat:** Aktionen mit Symbol und deutschem Namen („📻 Radio · erledigt“ statt „media.radio · erledigt“), kurze Antworten
+  erscheinen wie getippt, Nachrichten blenden weich ein, Zeitleisten-Punkte an JARVIS' Antworten.
+
+### Behoben
+- „milch, brot stand schon drauf“ → „Milch, Brot standen schon drauf.“
+
 ## Jarvis-Modul 2.14.6 – 2026-11-06
 
 ### Behoben
