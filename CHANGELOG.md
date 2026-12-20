@@ -1,5 +1,8 @@
 # Änderungsprotokoll
 
+## 2.20.1
+- „Öffne Hegeprint“: Bei Namen nimmt JARVIS den Treffer, dessen Adresse zum Namen passt (hegeprint.de statt hege-shop.de). Passt keiner sicher, öffnet er die Suchergebnisse statt einer falschen Seite.
+
 ## 2.20.0
 - Gemerktes wird ohne Sprachmodell beantwortet („Wie heißt mein Hund?“, „Wo wohne ich?“, „Was trinke ich?“); ehrlich, wenn nichts bekannt ist.
 - Der gemerkte Wohnort gilt fürs Wetter, wenn im Zahnrad kein Ort eingetragen ist.

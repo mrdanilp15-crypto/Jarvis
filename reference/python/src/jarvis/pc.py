@@ -241,6 +241,20 @@ class AgentHub:
         self._pending.clear()
 
 
+def best_link(results: list[Any], name: str) -> Any:
+    """Der Treffer, dessen Adresse (sonst Titel) den Namen enthält – „hegeprint.de“, nicht „hege-shop.de“."""
+    def plain(text: str) -> str:
+        return re.sub(r"[^a-z0-9äöüß]", "", text.lower())
+    for result in results:
+        host = (urlsplit(result.url).hostname or "").removeprefix("www.")
+        if name in plain(host.rsplit(".", 1)[0]):
+            return result
+    for result in results:
+        if name in plain(result.title):
+            return result
+    return None
+
+
 def register_pc_capabilities(registry: ToolRegistry, hub: AgentHub, *,
                              search_url: str = SEARCH_SITES["google"], web: WebSearch | None = None,
                              mail_compose: str = "mailto", contacts: dict[str, str] | None = None) -> None:
@@ -272,15 +286,18 @@ def register_pc_capabilities(registry: ToolRegistry, hub: AgentHub, *,
         hub.require("open_url")
         query = scoped(args["query"], args.get("site"))
         first = None
+        name = re.sub(r"[^a-z0-9äöüß]", "", args["query"].lower())
+        brand = len(args["query"].split()) <= 2 and len(name) >= 3  # „Hegeprint“: ein Name, keine Suchanfrage
         if web is not None:
             try:
-                results = await web.search(query, limit=3)
-                first = results[0] if results else None
+                results = await web.search(query, limit=6)
+                first = best_link(results, name) if brand else (results[0] if results else None)
             except JarvisError as exc:
                 log.info("Websuche nicht verfügbar – Weiterleitung im Browser", extra={"detail": exc.detail})
         if first is None:
-            await hub.invoke("open_url", {"url": ducky_url(query)})
-            return {"query": args["query"], "via": "browser"}
+            # Kein Treffer passt sicher zum Namen: Suchergebnisse zeigen statt auf gut Glück die falsche Seite
+            await hub.invoke("open_url", {"url": build_search_url(search_url_default, args["query"]) if brand else ducky_url(query)})
+            return {"query": args["query"], "via": "results" if brand else "browser"}
         await hub.invoke("open_url", {"url": first.url})
         return {"query": args["query"], "via": "search", "url": first.url, "title": first.title}
 

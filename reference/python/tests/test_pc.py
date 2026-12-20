@@ -264,8 +264,20 @@ def test_open_link_opens_the_first_result():
 def test_open_link_falls_back_to_the_browser_redirect():
     registry, hub = ToolRegistry(), connected_hub()
     register_pc_capabilities(registry, hub, web=FakeWeb(error=JarvisError("JRV-INT-001", "blockiert")))
-    result = asyncio.run(registry.get("pc.open_link").handler({"query": "Chefkoch"}, CTX))
-    assert hub.sent[-1]["arguments"] == {"url": "https://duckduckgo.com/?q=%5CChefkoch"} and result["via"] == "browser"
+    result = asyncio.run(registry.get("pc.open_link").handler({"query": "Lasagne Rezept mit Spinat"}, CTX))
+    assert hub.sent[-1]["arguments"] == {"url": "https://duckduckgo.com/?q=%5CLasagne+Rezept+mit+Spinat"} and result["via"] == "browser"
+    # Ein einzelner Name ohne sicheren Treffer: Suchergebnisse zeigen statt auf gut Glück
+    result = asyncio.run(registry.get("pc.open_link").handler({"query": "Hegeprint"}, CTX))
+    assert "Hegeprint" in hub.sent[-1]["arguments"]["url"] and result["via"] == "results"
+
+
+def test_open_link_prefers_the_site_named_like_the_query():
+    from jarvis.pc import best_link
+    from jarvis.websearch import SearchResult
+    results = [SearchResult("Hege Shop – Jagdbedarf", "https://www.hege-shop.de/"),
+               SearchResult("Druckerei", "https://www.hegeprint.de/")]
+    assert best_link(results, "hegeprint").url == "https://www.hegeprint.de/"
+    assert best_link(results[:1], "hegeprint") is None
 
 
 def test_open_link_without_agent_does_not_search():
