@@ -4,6 +4,8 @@ import json
 import math
 import struct
 
+import pytest
+
 from jarvis import fun, recipes
 from jarvis.extras import carrier_for, parcel_request, tracking_url
 from jarvis.fastpath import FastPath
@@ -96,6 +98,7 @@ def _tone(freq, seconds=1.5):
 
 
 def test_speaker_book(tmp_path):
+    pytest.importorskip("numpy")
     book = SpeakerBook(tmp_path / "s.json")
     assert book.enroll("Anna", _tone(220)) == 1
     assert book.enroll("Ben", _tone(1400)) == 1
@@ -107,6 +110,7 @@ def test_speaker_book(tmp_path):
 
 def test_speaker_commands_need_local(orchestrator, situation):
     assert "lokalen Spracherkennung" in run(orchestrator, situation, "Lerne meine Stimme, ich bin Anna").text
+    pytest.importorskip("numpy")
     book = SpeakerBook(None)
     book.source = lambda: _tone(220)
     orchestrator.speakers = book

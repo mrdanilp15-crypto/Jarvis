@@ -14,8 +14,10 @@ THRESHOLD = 0.93
 
 
 def fingerprint(pcm: bytes) -> list[float] | None:
-    import numpy as np
-
+    try:
+        import numpy as np
+    except ImportError:  # ohne lokale Spracherkennung (Whisper) gibt es auch kein numpy
+        return None
     audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
     frame, hop = 512, 256
     if len(audio) < RATE // 2:
