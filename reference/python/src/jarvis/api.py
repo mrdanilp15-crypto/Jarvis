@@ -437,13 +437,18 @@ def create_app(container: Container) -> FastAPI:
         """Sätze, die JARVIS vom Sprachmodell als Befehl gelernt hat – beim nächsten Mal sofort und ohne Modell."""
         learned = getattr(container.orchestrator, "learned", None)
         items = learned.items if learned is not None else {}
+        fixes = getattr(container.orchestrator, "speech_fixes", None)
+        training = getattr(container.orchestrator, "training", None)
         return {"learned": [{"key": k, "said": v.get("said", k), "capability": v["capability"], "learned": v.get("learned")}
-                            for k, v in reversed(list(items.items()))]}
+                            for k, v in reversed(list(items.items()))],
+                "speech_fixes": [{"key": k, "heard": k, "meant": v} for k, v in (fixes.data.items() if fixes else [])],
+                "training_examples": training.count() if training is not None else 0}
 
     @app.delete("/v1/settings/learned", tags=["Einstellungen"])
     async def forget_learned(said: str, who: Principal = Depends(principal)) -> dict:
         learned = getattr(container.orchestrator, "learned", None)
-        if learned is None or not learned.forget(said):
+        fixes = getattr(container.orchestrator, "speech_fixes", None)
+        if not ((learned is not None and learned.forget(said)) or (fixes is not None and fixes.forget(said))):
             raise JarvisError("JRV-NFD-001", "Diesen gelernten Befehl gibt es nicht")
         return {"removed": said}
 

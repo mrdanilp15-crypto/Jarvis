@@ -43,7 +43,7 @@ from .llm.base import (
     UserTurn,
 )
 from .maildialog import MailDraft, Step, advance, compose_body, take_recipient
-from .learning import extract_fact
+from .learning import extract_fact, learnable
 from .memory import MemoryService
 from .pc import resolve_recipient
 from .policy import Decision, PolicyContext, PolicyEngine, Principal
@@ -203,6 +203,7 @@ class Session:
     recent_terms: list[str] = field(default_factory=list)  # zuletzt allein geschriebene Begriffe („ARTERIION“)
     topic: Topic | None = None  # worüber gerade gesprochen wird („Erzähl mir mehr“, „Das ist ein Künstler“)
     mail: MailDraft | None = None  # E-Mail im Entstehen: die nächsten Sätze sind Empfänger, Betreff, Text
+    last_turn_at: datetime | None = None
     last_turn: tuple[str, str, str, list[str]] | None = None  # (Satz, Antwort, Weg, Werkzeuge) – für „Das war falsch“
     last_domains: frozenset[str] = frozenset()  # Werkzeugbereiche der letzten Runde (für Anschlusssätze, toolgate.py)
 
@@ -300,6 +301,9 @@ class Orchestrator:
         self.activity: Any = None  # activity.ActivityLog – zählt Erledigtes für den Tagesrückblick
         self.history: Any = None  # learning.History – jeder Wortwechsel, auch über Neustarts
         self.learned: Any = None  # learning.LearnedCommands – vom Sprachmodell gelernte Sätze
+        self.speech_fixes: Any = None  # learning.SpeechFixes – gelernte Hörfehler
+        self.habits: Any = None  # learning.Habits – wiederkehrende Befehle zur gleichen Uhrzeit
+        self.training: Any = None  # learning.TrainingLog – Trainingsdaten für ein späteres Nachtrainieren
         self._night_noted: dict[str, Any] = {}  # actor -> Datum der letzten nächtlichen Bemerkung
 
     # ------------------------------------------------------------------
@@ -318,6 +322,8 @@ class Orchestrator:
         """Einziger Ausgang: jede Antwort läuft durch den Formatter (Streaming satzweise, Endfassung komplett)."""
         stream = self.style.stream(on_text)
         token = _ON_STATUS.set(on_status)
+        if self.speech_fixes is not None and (fixed := self.speech_fixes.apply(req.text)) != req.text:
+            req = replace(req, text=fixed)  # gelernter Hörfehler
         try:
             result = await self._handle(req, provider=provider, situation=situation, stream=stream, effort=effort)
         finally:
@@ -327,10 +333,13 @@ class Orchestrator:
             result.text = f"{result.text} {remark}"
         result.text = self.style.finalize(result.text)
         session = self.sessions.get(req.session_id)
+        previous = (session.last_turn, getattr(session, "last_turn_at", None)) if session is not None else (None, None)
         if session is not None and not result.retracted:
             session.last_turn = (req.text, result.text, result.route, [a.capability for a in result.actions])
+            session.last_turn_at = situation.now
         if not result.retracted and result.text and not result.pending_confirmation:
             self._learn(req, result)
+            self._learn_more(req, result, session, situation, previous)
         result.awaiting_reply = bool(session and (session.expect or session.mail or
                                                   (session.offer and session.offer.affirm)))
         if session is not None and result.text and not result.route.startswith("llm"):
@@ -374,6 +383,8 @@ class Orchestrator:
             self.feedback.add(said=previous[0], reply=previous[1], route=previous[2], tools=previous[3],
                               actor=req.principal.actor)
             unlearned = self.learned is not None and self.learned.forget(previous[0])
+            if self.training is not None:
+                self.training.mark_wrong(previous[0])
             text = self.style.feedback_text("saved") + (" Den gelernten Befehl habe ich wieder verlernt." if unlearned else "")
             return TurnResult(text, route="conversation")
 
@@ -391,6 +402,15 @@ class Orchestrator:
 
         # Auswahl aus der eben genannten Liste („die zweite“, „ja“) – nur im direkt folgenden Satz
         offer, session.offer = session.offer, None
+        if offer is not None and offer.kind == "habit":
+            answer = confirmation_reply(req.text)
+            if answer is True and self.protocols is not None:
+                idea = offer.items[0]
+                self.protocols.save(None, idea["said"][:40], [], [idea["said"]], {"time": idea["time"], "days": idea["days"]})
+                return TurnResult(self.style.habit_saved(idea), route="conversation")
+            if answer is False:
+                return TurnResult(self.style.habit_declined(), route="conversation")
+            offer = None
         choice = selection_reply(req.text, len(offer.items), affirm=offer.affirm) if offer is not None else None
         if offer is not None and choice is not None:
             item = offer.items[choice - 1]
@@ -1067,6 +1087,29 @@ class Orchestrator:
                     and len(result.actions) == 1 and not result.tainted):
                 self.learned.learn(req.text, done[0].capability, dict(done[0].arguments))
         except Exception:  # Lernen darf nie eine Antwort kosten
+            log.warning("learning failed", exc_info=True)
+
+    def _learn_more(self, req: TurnRequest, result: TurnResult, session: Session | None, situation: Situation,
+                    previous: tuple[Any, Any]) -> None:
+        """Hörfehler, Gewohnheiten und Trainingsdaten – alles lokal, nichts davon darf eine Antwort kosten."""
+        try:
+            done = [a for a in result.actions if a.status == "succeeded"]
+            if self.training is not None:
+                self.training.add(req.text, result.text, result.route,
+                                  [{"capability": a.capability, "arguments": a.arguments} for a in result.actions])
+            last, last_at = previous
+            if (self.speech_fixes is not None and last is not None and last_at is not None and result.route == "fast_path"
+                    and done and last[2].startswith(("llm", "conversation")) and not last[3]
+                    and abs((situation.now - last_at).total_seconds()) <= 30):
+                self.speech_fixes.learn(last[0], req.text)  # eben daneben, jetzt fast gleich als Befehl: Hörfehler
+            if (self.habits is not None and session is not None and result.route == "fast_path" and len(done) == 1
+                    and learnable(done[0].capability)):
+                self.habits.record(req.principal.actor, req.text, situation.now)
+                if self.protocols is not None and (idea := self.habits.suggestion(req.principal.actor, req.text)):
+                    self.habits.asked(idea["key"])
+                    session.offer = Offer("habit", [idea], affirm=True)
+                    result.text = f"{result.text} {self.style.habit_offer(idea)}"
+        except Exception:
             log.warning("learning failed", exc_info=True)
 
     async def _multi(self, req: TurnRequest, situation: Situation) -> TurnResult | None:

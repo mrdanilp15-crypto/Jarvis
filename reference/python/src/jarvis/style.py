@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.17.0"
+STYLE_VERSION = "2.18.0"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -674,6 +674,20 @@ class PlainStyle:
         said = [f"„{verbatim(t['said'][:60])}“" for t in turns[-5:]]
         more = f" – insgesamt {len(turns)} Wortwechsel" if len(turns) > 5 else ""
         return f"{label} ging es zuletzt um: {_join(said)}{more}."
+
+    def habit_offer(self, idea: dict[str, Any]) -> str:
+        days = {"daily": "jeden Tag", "weekdays": "werktags", "weekend": "am Wochenende"}[idea["days"]]
+        return (f"Mir ist aufgefallen: Das sagen Sie {days} gegen {idea['time']} Uhr. "
+                f"Soll ich das künftig von selbst erledigen?")
+
+    def habit_saved(self, idea: dict[str, Any]) -> str:
+        days = {"daily": "jeden Tag", "weekdays": "werktags", "weekend": "am Wochenende"}[idea["days"]]
+        sir = f", {self.address}" if self.address else ""
+        return (f"Sehr wohl{sir}. Ab jetzt erledige ich „{verbatim(idea['said'])}“ {days} um {idea['time']} Uhr von selbst – "
+                f"zu ändern im Zahnrad unter Protokolle.")
+
+    def habit_declined(self) -> str:
+        return "Gut, dann bleibt es bei Ihrem Kommando. Ich frage nicht noch einmal."
 
     def feedback_text(self, kind: str) -> str:
         sir = f", {self.address}" if self.address else ""

@@ -1,6 +1,6 @@
 """2.17: selbst dazulernen – Fakten, Verlauf, gelernte Befehle."""
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -89,3 +89,55 @@ def test_facts_are_remembered_and_history_seeds_new_sessions(orchestrator, situa
     asyncio.run(orc.handle_turn(TurnRequest("Erzähl einen Witz", "neue-sitzung", ALEX), provider=llm, situation=situation))
     seen = [getattr(t, "text", "") for t in llm.requests[0]["transcript"]]
     assert "Ich wohne in Memmingen" in seen
+
+
+def test_misheard_sentence_is_learned(orchestrator, situation, tmp_path):
+    from dataclasses import replace
+
+    from jarvis.learning import SpeechFixes
+
+    orc = _orchestrator(orchestrator, tmp_path)
+    orc.speech_fixes = SpeechFixes(tmp_path / "s.json")
+    run = lambda text, provider, at: asyncio.run(orc.handle_turn(  # noqa: E731
+        TurnRequest(text, "s3", ALEX), provider=provider, situation=replace(situation, now=at)))
+    t0 = situation.now
+    run("Mach das Licht in der Küsse an", ScriptedProvider([say("Wie bitte?")]), t0)
+    run("Mach das Licht in der Küche an", ScriptedProvider([]), t0 + timedelta(seconds=8))
+    fixed = run("Mach das Licht in der Küsse an", ScriptedProvider([]), t0 + timedelta(minutes=5))
+    assert fixed.route == "fast_path" and fixed.actions[0].capability == "home.set_light"
+
+
+def test_habit_is_offered_once_and_becomes_a_protocol(orchestrator, situation, tmp_path):
+    from dataclasses import replace
+
+    from jarvis.learning import Habits
+    from jarvis.protocols import ProtocolStore
+
+    orc = _orchestrator(orchestrator, tmp_path)
+    orc.habits, orc.protocols = Habits(tmp_path / "hb.json"), ProtocolStore(tmp_path / "p.json")
+    texts = []
+    for day, minute in ((0, 2), (1, 10), (2, 0)):
+        at = situation.now.replace(hour=7, minute=minute) + timedelta(days=day)
+        result = asyncio.run(orc.handle_turn(TurnRequest("Mach das Licht in der Küche an", f"h{day}", ALEX),
+                                             provider=ScriptedProvider([]), situation=replace(situation, now=at)))
+        texts.append(result.text)
+    assert "Soll ich das künftig von selbst erledigen?" in texts[-1] and "gegen 07:00 Uhr" in texts[-1]
+    yes = asyncio.run(orc.handle_turn(TurnRequest("Ja", "h2", ALEX), provider=ScriptedProvider([]), situation=situation))
+    assert "von selbst" in yes.text
+    saved = orc.protocols.items[-1]
+    assert saved.steps == ["Mach das Licht in der Küche an"] and saved.schedule["time"] == "07:00"
+
+
+def test_training_log_collects_and_marks_wrong(orchestrator, situation, tmp_path):
+    import json
+
+    from jarvis.feedback import FeedbackStore
+    from jarvis.learning import TrainingLog
+
+    orc = _orchestrator(orchestrator, tmp_path)
+    orc.training, orc.feedback = TrainingLog(tmp_path / "t.jsonl"), FeedbackStore(tmp_path / "f.json")
+    for text in ("Mach das Licht in der Küche an", "Das war falsch"):
+        asyncio.run(orc.handle_turn(TurnRequest(text, "t1", ALEX), provider=ScriptedProvider([]), situation=situation))
+    lines = [json.loads(line) for line in (tmp_path / "t.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert lines[0]["tools"][0]["capability"] == "home.set_light" and lines[1] == {**lines[1], "wrong": "Mach das Licht in der Küche an"}
+    assert orc.training.count() == 2

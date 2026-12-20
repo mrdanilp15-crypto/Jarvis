@@ -57,14 +57,14 @@ def extract_fact(text: str) -> str | None:
 
 # --------------------------------------------------------------------------------------------------- Verlauf
 class History:
-    def __init__(self, path: Path | None = None, *, keep_days: int = 365) -> None:
+    def __init__(self, path: Path | None = None, *, keep_days: int | None = None) -> None:
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(path) if path else ":memory:", check_same_thread=False)
         self._db.execute("CREATE TABLE IF NOT EXISTS turns (at TEXT NOT NULL, actor TEXT NOT NULL, said TEXT NOT NULL, "
                          "reply TEXT NOT NULL)")
         self._db.execute("CREATE INDEX IF NOT EXISTS turns_at ON turns (actor, at)")
-        cutoff = (datetime.now() - timedelta(days=keep_days)).isoformat()
-        self._db.execute("DELETE FROM turns WHERE at < ?", (cutoff,))
+        if keep_days:  # Standard: alles behalten
+            self._db.execute("DELETE FROM turns WHERE at < ?", ((datetime.now() - timedelta(days=keep_days)).isoformat(),))
         self._db.commit()
 
     def add(self, actor: str, said: str, reply: str, at: datetime | None = None) -> None:
@@ -177,3 +177,124 @@ class LearnedCommands:
             return False
         self._save()
         return True
+
+
+class _JsonStore:
+    def __init__(self, path: Path | None, default: Any) -> None:
+        self.path = path
+        try:
+            self.data = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else default
+        except (OSError, ValueError):
+            self.data = default
+
+    def save(self) -> None:
+        if self.path is None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+
+# --------------------------------------------------------------------------------------------------- Aussprache
+class SpeechFixes(_JsonStore):
+    """Hörfehler lernen: Ging ein Satz daneben und sagt man kurz darauf fast dasselbe als erkannten Befehl,
+    ersetzt JARVIS den falsch gehörten Satz künftig selbst („spiel bay endrei“ -> „spiel bayern 3“)."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        super().__init__(path, {})
+
+    def learn(self, wrong: str, right: str) -> bool:
+        from difflib import SequenceMatcher
+
+        a, b = _key(wrong), _key(right)
+        if not a or a == b or len(a) < 6 or SequenceMatcher(None, a, b).ratio() < 0.6:
+            return False
+        self.data[a] = right.strip()
+        self.save()
+        return True
+
+    def apply(self, text: str) -> str:
+        return self.data.get(_key(text), text)
+
+    def forget(self, text: str) -> bool:
+        if self.data.pop(_key(text), None) is None:
+            return False
+        self.save()
+        return True
+
+
+# --------------------------------------------------------------------------------------------------- Gewohnheiten
+class Habits(_JsonStore):
+    """Wiederkehrende Befehle zur gleichen Zeit („Spiel Bayern 3“ jeden Morgen um 7) – JARVIS schlägt dann einmal vor,
+    das von selbst zu erledigen (als Protokoll mit Uhrzeit)."""
+
+    MIN_DAYS, WINDOW_MIN, LOOKBACK_DAYS = 3, 45, 21
+
+    def __init__(self, path: Path | None = None) -> None:
+        super().__init__(path, {"uses": [], "asked": []})
+
+    def record(self, actor: str, said: str, at: datetime) -> None:
+        key = _key(said)
+        if not key:
+            return
+        cutoff = (at - timedelta(days=self.LOOKBACK_DAYS)).isoformat()
+        self.data["uses"] = [u for u in self.data["uses"] if u["at"] >= cutoff][-2000:]
+        self.data["uses"].append({"actor": actor, "key": key, "said": said.strip(), "at": at.isoformat()})
+        self.save()
+
+    def suggestion(self, actor: str, said: str) -> dict[str, Any] | None:
+        key = _key(said)
+        if key in self.data["asked"]:
+            return None
+        uses = [u for u in self.data["uses"] if u["actor"] == actor and u["key"] == key]
+        times = {}
+        for u in uses:
+            at = datetime.fromisoformat(u["at"])
+            times[at.date()] = at.hour * 60 + at.minute
+        if len(times) < self.MIN_DAYS:
+            return None
+        minutes = sorted(times.values())
+        if minutes[-1] - minutes[0] > self.WINDOW_MIN:
+            return None
+        median = minutes[len(minutes) // 2]
+        median = int(round(median / 5) * 5) % (24 * 60)
+        weekdays = {d.weekday() for d in times}
+        days = "weekdays" if weekdays <= {0, 1, 2, 3, 4} else "weekend" if weekdays <= {5, 6} else "daily"
+        return {"key": key, "said": uses[-1]["said"], "time": f"{median // 60:02d}:{median % 60:02d}", "days": days}
+
+    def asked(self, key: str) -> None:
+        if key not in self.data["asked"]:
+            self.data["asked"].append(key)
+            self.save()
+
+
+# --------------------------------------------------------------------------------------------------- Training
+class TrainingLog:
+    """Sammelt Wortwechsel als Trainingsdaten (data/training.jsonl) für ein späteres Nachtrainieren des lokalen Modells.
+    „Das war falsch“ markiert den letzten Eintrag als schlecht."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+
+    def _write(self, entry: dict[str, Any]) -> None:
+        if self.path is None:
+            return
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    def add(self, said: str, reply: str, route: str, tools: list[dict[str, Any]]) -> None:
+        self._write({"at": datetime.now().isoformat(timespec="seconds"), "said": said, "reply": reply, "route": route,
+                     "tools": tools})
+
+    def mark_wrong(self, said: str) -> None:
+        self._write({"at": datetime.now().isoformat(timespec="seconds"), "wrong": said})
+
+    def count(self) -> int:
+        if self.path is None or not self.path.exists():
+            return 0
+        with self.path.open(encoding="utf-8") as f:
+            return sum(1 for line in f if '"said"' in line)

@@ -1,5 +1,16 @@
 # Änderungsprotokoll
 
+## Jarvis-Modul 2.18.0 – 2026-12-20
+
+### Neu – noch mehr selbst lernen
+- **Verlauf ohne Ablaufdatum**: alle Wortwechsel bleiben dauerhaft (data/history.db), nichts wird mehr gelöscht.
+- **Hörfehler lernen**: Ging ein Satz daneben und sagen Sie kurz danach fast dasselbe als erkannten Befehl, merkt sich
+  JARVIS den falsch gehörten Satz („Licht in der Küsse“ -> „Licht in der Küche“) und versteht ihn künftig sofort.
+- **Gewohnheiten erkennen**: Sagen Sie denselben Befehl an mindestens drei Tagen zur gleichen Zeit (±45 Minuten),
+  fragt JARVIS einmal, ob er das künftig von selbst erledigen soll – „Ja“ legt ein Protokoll mit Uhrzeit an.
+- **Trainingsdaten sammeln** (data/training.jsonl): jeder Wortwechsel mit Werkzeugen, „Das war falsch“ markiert
+  Fehler – die Grundlage für das spätere Nachtrainieren des lokalen Modells. Zähler im Zahnrad → Gedächtnis.
+
 ## Jarvis-Modul 2.17.0 – 2026-12-20
 
 ### Neu – JARVIS lernt selbst dazu (lokal, ohne Training)
