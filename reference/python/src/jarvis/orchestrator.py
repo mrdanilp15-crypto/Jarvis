@@ -45,6 +45,7 @@ from .llm.base import (
 )
 from .maildialog import MailDraft, Step, advance, compose_body, take_recipient
 from .learning import extract_fact, learnable
+from .style import second_person
 from .memory import MemoryService
 from .pc import resolve_recipient
 from .policy import Decision, PolicyContext, PolicyEngine, Principal
@@ -198,6 +199,23 @@ def wrong_volume(text: str) -> tuple[list[float], str] | None:
     if any(abs(n - r) <= 0.02 * r for n in numbers for r in right if r):
         return None
     return values, unit
+
+
+SELF_QUESTION = re.compile(
+    r"^(?:und |sag mal,? |weißt du(?:,| noch,?)? )?(?:wie (?:heißt|heißen|alt (?:ist|sind|bin)) (?:mein|meine|ich)|wo (?:wohne|arbeite|lebe) ich|"
+    r"was (?:mag|trinke|esse|arbeite|bin) ich|wann (?:ist|hat) mein|wer (?:ist|sind) mein|was (?:ist|sind) mein|"
+    r"was weißt du (?:alles )?über (?:mich|meine?n?))\b", re.I)
+SELF_STOP = {"wie", "heißt", "heißen", "mein", "meine", "meinen", "meiner", "ich", "was", "wer", "wann", "ist", "sind",
+             "hat", "bin", "und", "sag", "mal", "weißt", "noch", "über", "mich", "alt", "der", "die", "das"}
+HOME = re.compile(r"\b(?i:ich wohne|wohne ich|ich lebe|ich komme aus|wohnort(?: ist)?)\s+(?i:in |im |aus )?(?P<place>[A-ZÄÖÜ][\wäöüß-]+(?: [A-ZÄÖÜ][\wäöüß-]+)?)")
+
+
+def _stem(word: str) -> str:
+    """Grober Wortstamm: „wohne“/„wohnen“/„wohnt“ → „wohn“, „hunds“ → „hund“."""
+    for end in ("en", "st", "e", "t", "s", "n"):
+        if len(word) > 4 and word.endswith(end):
+            return word[: -len(end)]
+    return word
 
 
 def strip_filler(text: str) -> str:
@@ -380,6 +398,8 @@ class Orchestrator:
         token = _ON_STATUS.set(on_status)
         if self.speech_fixes is not None and (fixed := self.speech_fixes.apply(req.text)) != req.text:
             req = replace(req, text=fixed)  # gelernter Hörfehler
+        if situation is not None and not situation.location and (home := await self._home_from_memory(req)):
+            situation = replace(situation, location=home)  # „Ich wohne in Memmingen“ gilt fürs Wetter
         try:
             result = await self._handle(req, provider=provider, situation=situation, stream=stream, effort=effort)
         finally:
@@ -571,6 +591,11 @@ class Orchestrator:
                 ctx=PolicyContext(tainted=False, allowed_domains=None, mode=req.mode, now=situation.now))
             if record.status == "succeeded":
                 return TurnResult(self.style.fact_noted(fact), route="fast_path", actions=[record])
+
+        # 3d) Frage nach Gemerktem („Wie heißt mein Hund?“): aus dem Gedächtnis, ohne Modell
+        if intent is None and lookup is None and SELF_QUESTION.search(req.text) and self.memory is not None:
+            if (answer := await self._from_memory(req)) is not None:
+                return TurnResult(answer, route="fast_path")
 
         # 4) Wissensfragen und Folgesätze zum Thema: nachschlagen statt raten
         sources, researched = "", []
@@ -1078,6 +1103,33 @@ class Orchestrator:
         result = self._fast_path_result(record, {"to": draft.address or draft.to})
         result.card = draft.card("done" if record.status in ("succeeded", "pending_confirmation") else "failed")
         return result
+
+    def _user_id(self, req: TurnRequest) -> str | None:
+        return req.principal.actor.split(":", 1)[1] if req.principal.actor.startswith("user:") else None
+
+    async def _home_from_memory(self, req: TurnRequest) -> str | None:
+        if self.memory is None:
+            return None
+        try:
+            for item in await self.memory.everything(user_id=self._user_id(req), limit=200):
+                if m := HOME.search(item.content):
+                    return m["place"].strip(" .")
+        except Exception:  # Gedächtnis nicht erreichbar: ohne Ort weiter
+            log.debug("Wohnort aus dem Gedächtnis nicht lesbar", exc_info=True)
+        return None
+
+    async def _from_memory(self, req: TurnRequest) -> str | None:
+        """Beantwortet Fragen über den Nutzer aus gemerkten Fakten; ehrlich, wenn nichts bekannt ist."""
+        try:
+            items = await self.memory.everything(user_id=self._user_id(req), limit=500)
+        except Exception:
+            return None
+        low = req.text.lower()
+        if re.search(r"was weißt du (?:alles )?über mich", low):
+            return self.style.memory_answer([second_person(i.content) for i in items[:6]], None)
+        words = {_stem(w) for w in re.findall(r"[a-zäöüß]{3,}", low) if w not in SELF_STOP}
+        hits = [i.content for i in items if words & {_stem(w) for w in re.findall(r"[a-zäöüß]{3,}", i.content.lower())}]
+        return self.style.memory_answer([second_person(h) for h in hits[:3]], req.text)
 
     def _dims_followup(self, match: FastPathMatch | None, text: str, session: Session) -> FastPathMatch | str | None:
         """Maße bleiben im Gespräch: „Es ist ein Schuttcontainer, schräg“ / „Boden 3000“ rechnet mit den letzten Maßen."""

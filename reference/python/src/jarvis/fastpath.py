@@ -838,7 +838,10 @@ VISION = re.compile(r"^(?:was siehst du(?: gerade| hier| da)?|was ist (?:das hie
                     r"in die kamera)|beschreib(?:e)? (?:mir )?(?:was du siehst|das bild|die szene|was vor dir ist)|"
                     r"(?:lies|lese) (?:mir )?(?:das|den text|das etikett|das schild)(?: hier)? vor|"
                     r"wie viele finger (?:halte ich hoch|zeige ich)|welche farbe hat (?:das|mein) .+|"
-                    r"(?:wie )?sehe ich (?:aus|gut aus)|kannst du (?:mich|das) sehen)$")
+                    r"(?:wie )?sehe ich (?:aus|gut aus)|kannst du (?:mich|das) sehen|"
+                    r"(?:schau|guck|sieh|kuck) (?:dir )?(?:mal )?(?:meinen |den |auf meinen |auf den )?(?:bildschirm|monitor)(?: an)?|"
+                    r"was (?:ist|steht|siehst du) (?:gerade )?auf (?:meinem|dem) (?:bildschirm|monitor)|"
+                    r"(?:beschreib|lies)(?:e)? (?:mir )?(?:meinen |den )?(?:bildschirm|monitor)(?: vor)?)$")
 # Systemmonitor und feste Systemaktionen (normalisierte Äußerung)
 SYSMON = [
     ("battery", re.compile(r"^(?:wie (?:viel|voll ist) (?:der |mein )?akku(?: habe ich| ist)?(?: noch)?(?: da| übrig| drin)?|"

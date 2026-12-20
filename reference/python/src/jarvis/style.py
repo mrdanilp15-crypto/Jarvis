@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.19.3"
+STYLE_VERSION = "2.20.0"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -672,6 +672,12 @@ class PlainStyle:
                 return f"{dims} sind {num_de(r['area_m2'], 3)} Quadratmeter."
             return f"{dims} sind {num_de(value, 2)} Kubikmeter, also rund {num_de(round(r['liters']))} Liter."
         return f"Das macht {num_de(value, 4)}."
+
+    def memory_answer(self, facts: list[str], question: str | None) -> str:
+        if not facts:
+            return ("Das haben Sie mir noch nicht verraten, Sir. Sagen Sie es mir einfach – ich merke es mir."
+                    if question else "Ich weiß noch nichts über Sie, Sir.")
+        return " ".join(f[0].upper() + f[1:].rstrip(".") + "." for f in facts)
 
     def skip_howto(self) -> str:
         return ("Ein Schuttcontainer ist schräg: oben länger als am Boden, Sir. Man rechnet mit der mittleren Länge – "

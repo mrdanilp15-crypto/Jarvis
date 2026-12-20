@@ -176,3 +176,12 @@ def test_wrong_model_math_is_replaced(orchestrator, situation):
     follow = asyncio.run(orchestrator.handle_turn(TurnRequest("Es ist ein Schuttcontainer, Boden 3000", "c9", ALEX),
                                                   provider=ScriptedProvider([]), situation=situation))
     assert round(follow.actions[0].result["value"], 2) == 10.51
+
+
+def test_questions_about_me_are_answered_from_memory(orchestrator, situation):
+    from jarvis.capabilities import register_memory_capabilities  # noqa: F401
+    if orchestrator.memory is None:
+        pytest.skip("Testaufbau ohne Gedächtnis")
+    run = lambda t: asyncio.run(orchestrator.handle_turn(TurnRequest(t, "m1", ALEX), provider=ScriptedProvider([]),  # noqa: E731
+                                                          situation=situation)).text
+    assert "noch nicht verraten" in run("Wie heißt mein Hund?")

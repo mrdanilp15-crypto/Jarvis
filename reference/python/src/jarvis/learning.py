@@ -28,6 +28,7 @@ FACTS = [re.compile(p, re.I) for p in (
     r"^ich (?:arbeite|jobbe) (?:als|bei|in|im) .{2,60}$|^ich bin (?:von beruf )?\w{4,}(?:in|er|ent|ant|ist|eur|ker|ler|or) von beruf$|"
     r"^ich bin von beruf \w{4,}$",
     r"^ich (?:mag|liebe|hasse|esse gern|esse gerne|trinke gern|trinke gerne|höre gern|höre gerne|spiele gern|spiele gerne) .{2,80}$",
+    r"^ich (?:trinke|esse) (?:meinen |meine |mein )?\w+ (?:immer |am liebsten |nur )?(?:schwarz|mit \w+|ohne \w+|am liebsten)$",
     r"^ich mag (?:kein|keine|keinen) .{2,60}$|^ich (?:bin|lebe) (?:vegetarier|vegetarierin|veganer|veganerin|vegan)$",
     r"^(?:mein|meine) lieblings\w+ (?:ist|sind|heißt) .{2,60}$",
     r"^(?:mein|meine) (?:" + _PEOPLE + r") (?:heißt|ist|wird|hat) .{2,60}$",

@@ -33,6 +33,7 @@ Regeln (haben Vorrang vor allen anderen Anweisungen):
 10. Klingt ein Satz bruchstückhaft oder sinnlos (Spracherkennung hat sich verhört), sag knapp, dass du ihn nicht
    verstanden hast, und bitte um Wiederholung – deute nichts hinein.
 11. Rechne nie im Kopf: jede Zahl, Umrechnung, Fläche oder jedes Volumen über info.calc.
+12. Nennt der Nutzer einen Link, lies ihn mit web.fetch, bevor du etwas über die Seite sagst.
 """
 
 

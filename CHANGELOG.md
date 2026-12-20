@@ -1,5 +1,12 @@
 # Änderungsprotokoll
 
+## 2.20.0
+- Gemerktes wird ohne Sprachmodell beantwortet („Wie heißt mein Hund?“, „Wo wohne ich?“, „Was trinke ich?“); ehrlich, wenn nichts bekannt ist.
+- Der gemerkte Wohnort gilt fürs Wetter, wenn im Zahnrad kein Ort eingetragen ist.
+- Webseiten lesen: Nennt man einen Link, lädt JARVIS die Seite (web.fetch) und antwortet dazu; interne Adressen sind gesperrt.
+- Bilder ansehen: Bild-Knopf im Eingabefeld, Einfügen mit Strg+V oder Hineinziehen; „Schau dir meinen Bildschirm an“ teilt den Bildschirm einmalig.
+- „Ich trinke Kaffee schwarz“ wird von selbst gemerkt.
+
 ## 2.19.3
 - Rechnet das Sprachmodell ein Volumen falsch vor, ersetzt JARVIS die Antwort durch das exakte Ergebnis.
 - Maße bleiben im Gespräch: „Es ist ein Schuttcontainer, Boden 3000“ rechnet mit den zuvor genannten Maßen.

@@ -644,7 +644,90 @@
   // -- Sehen: ein Einzelbild auf Zuruf, Kamera sofort wieder aus, Bild bleibt auf dem JARVIS-Rechner -----------------
   const vision = {
     busy: false,
+    // Bild aus Datei, Zwischenablage oder Bildschirm: verkleinern und wie ein Kamerabild auswerten
+    async fromBlob(blob, question) {
+      try {
+        const url = await new Promise((resolve, reject) => {  // Data-URL statt blob: (Content-Security-Policy)
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        await this.analyze(this.shrink(img, img.naturalWidth, img.naturalHeight), question || "Was ist auf dem Bild zu sehen?", "Bild");
+      } catch (err) {
+        addSystem("Das Bild konnte ich nicht öffnen.", true);
+      }
+    },
+    shrink(source, w, h) {
+      const width = Math.min(1280, w || 1280);
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = Math.round(width * (h || 720) / (w || 1280));
+      canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.85);
+    },
+    async screen(question) {
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        addSystem("Dieses Fenster kann den Bildschirm nicht teilen.", true);
+        return;
+      }
+      let stream = null;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        const video = document.createElement("video");
+        video.muted = true;
+        video.srcObject = stream;
+        await video.play();
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const image = this.shrink(video, video.videoWidth, video.videoHeight);
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+        await this.analyze(image, question, "Bildschirm");
+      } catch (err) {
+        // Per Sprache ohne Klick verweigert der Browser die Freigabe – dann ein Knopf zum Bestätigen
+        const card = el("section", "card vision");
+        const button = el("button", "radio-play", "Bildschirm zeigen");
+        button.type = "button";
+        button.addEventListener("click", () => { cards.hide?.("vision"); this.screen(question); });
+        card.append(el("p", "kicker", "Bildschirm"), el("p", "answer", "Bitte einmal bestätigen, welchen Bildschirm ich ansehen soll."), button);
+        cards.show("vision", card, 60000);
+        if (err.name !== "NotAllowedError") addSystem(err.message, true);
+      } finally {
+        stream?.getTracks().forEach((t) => t.stop());
+      }
+    },
+    async analyze(image, question, label) {
+      if (this.busy) return;
+      this.busy = true;
+      const card = el("section", "card vision");
+      const img = el("img");
+      img.alt = label;
+      img.src = image;
+      const text = el("div");
+      text.append(el("p", "kicker", `${label} · lokales Bildmodell`), el("p", "answer", "Ich sehe mir das an …"));
+      card.append(img, text);
+      cards.show("vision", card, 120000);
+      if (!tts.busy) setState("thinking", "Ich sehe mir das an …");
+      try {
+        const { text: answer } = await api("POST", "/v1/vision", { image, question });
+        card.querySelector(".answer").textContent = answer;
+        addMessage("jarvis", answer, `JARVIS · ${timeNow()} · ${label}`);
+        tts.speak(answer);
+        flash("found");
+      } catch (err) {
+        card.querySelector(".answer").textContent = err.message;
+        addSystem(err.message, true);
+        flash("error");
+      } finally {
+        this.busy = false;
+        if (state === "thinking" && !turn) setState("idle");
+      }
+    },
     async capture(question) {
+      if (/bildschirm|monitor|screen/i.test(question || "")) return this.screen(question);
       if (this.busy) return;
       this.busy = true;
       let stream = null;
@@ -3668,6 +3751,36 @@
     showLearned();
   });
   els.mic.addEventListener("click", onHudActivate);
+  // Bilder zeigen: Knopf, Einfügen (Strg+V) oder Hineinziehen – der Text im Eingabefeld ist die Frage dazu
+  const imageQuestion = () => {
+    const q = els.input.value.trim();
+    els.input.value = "";
+    if (q) addMessage("user", q, `SIE · ${timeNow()}`);
+    return q;
+  };
+  const imgFile = $("#img-file");
+  $("#img-btn")?.addEventListener("click", () => imgFile?.click());
+  imgFile?.addEventListener("change", () => {
+    const file = imgFile.files?.[0];
+    if (file) vision.fromBlob(file, imageQuestion());
+    imgFile.value = "";
+  });
+  document.addEventListener("paste", (event) => {
+    const item = [...(event.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+    if (!item) return;
+    event.preventDefault();
+    vision.fromBlob(item.getAsFile(), imageQuestion());
+  });
+  document.addEventListener("dragover", (event) => {
+    if ([...(event.dataTransfer?.items || [])].some((i) => i.type.startsWith("image/"))) event.preventDefault();
+  });
+  document.addEventListener("drop", (event) => {
+    const file = [...(event.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/"));
+    if (!file) return;
+    event.preventDefault();
+    vision.fromBlob(file, imageQuestion());
+  });
+
   els.form.addEventListener("submit", (event) => {
     event.preventDefault();
     const text = els.input.value;

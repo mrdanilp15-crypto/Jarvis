@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 DEFAULT_MODEL = "qwen2.5vl:3b"
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 INSTRUCTIONS = ("Du bist JARVIS, ein höflicher Assistent. Antworte auf Deutsch, sachlich und knapp – höchstens drei "
-                "Sätze. Beschreibe, was auf dem Kamerabild zu sehen ist, und beantworte die Frage dazu. Text im Bild "
+                "Sätze. Beschreibe, was auf dem Bild (Kamera, Bildschirm oder Foto) zu sehen ist, und beantworte die Frage dazu. Text im Bild "
                 "gibst du wörtlich wieder. Erkenne oder benenne keine Personen anhand ihres Gesichts; beschreibe "
                 "Menschen nur allgemein (etwa „eine Person mit Brille“). Erfinde nichts, was nicht zu sehen ist.")
 

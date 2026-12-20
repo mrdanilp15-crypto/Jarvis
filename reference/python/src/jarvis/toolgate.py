@@ -18,7 +18,7 @@ KEYWORDS: dict[str, str] = {
     "info": r"prozent|rechne|rechnen|umrechn|volumen|rauminhalt|fläche|kubik|millimeter|zentimeter|\d\s*(?:x|×|\*|mal)\s*\d|wie viel (?:sind|ist)|dollar|euro\b|meilen|kilometer|wurzel|wetter|regen|schirm|temperatur|draußen|nachricht|news|schlagzeile|wikipedia|aktie|börse|kurs\b|dax|bitcoin|"
             r"wer (?:ist|war)|was (?:ist|bedeutet|sind)|wie (?:alt|groß|hoch|weit|viel)|wann (?:ist|war|wurde)|wo (?:ist|liegt)|"
             r"hauptstadt|einwohner|erklär",
-    "web": r"such|google|recherch|internet|im netz|nachschlag|online|link|webseite|website",
+    "web": r"such|google|recherch|internet|im netz|nachschlag|online|link|webseite|website|https?://|www\.|\.(?:de|com|org|net|io)\b",
     "calendar": r"termin|kalender|verabred|besprechung|meeting|geburtstag|was steht|plan\b|tagesplan|heute an|morgen an",
     "assistant": r"tagesplan|briefing|plan für|was steht|status|wie läuft",
     "timer": r"timer|wecker|stoppuhr|minuten?\b|sekunden?\b|stunden?\b|countdown",
