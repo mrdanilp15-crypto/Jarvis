@@ -1,4 +1,4 @@
-# Trainings-Umgebung für das Selbsttraining von JARVIS (Sprachmodell-LoRA und Whisper) – getrennt vom JARVIS-Server,
+﻿# Trainings-Umgebung für das Selbsttraining von JARVIS (Sprachmodell-LoRA und Whisper) – getrennt vom JARVIS-Server,
 # damit dessen Umgebung schlank bleibt. Braucht eine NVIDIA-Grafikkarte (z. B. RTX 4060) und ca. 5 GB Platz.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
