@@ -56,6 +56,8 @@ from .calc import register_calc_capabilities
 from .lists import ListStore, register_list_capabilities
 from .modelcompare import compare_models
 from .activity import ActivityLog
+from .selftrain import ClipStore, SelfTrainer, register_selftrain_capabilities
+from .learning import learned_vocabulary
 from .learning import Habits, History, LearnedCommands, SpeechFixes, TrainingLog, register_learning_capabilities
 from .language import register_language_capabilities
 from .radio import RadioMemory, register_radio_capabilities
@@ -237,13 +239,18 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
         words = ["Jarvis", default_name or ""]
         if smarthome.index is not None:
             words += list(smarthome.index.areas.values()) + [d.name for d in smarthome.index.devices[:40]]
-        return ", ".join(w for w in words if w)
+        words += learned_vocabulary(getattr(orchestrator, "speech_fixes", None), getattr(orchestrator, "learned", None))
+        return ", ".join(dict.fromkeys(w for w in words if w))[:600]
 
     tts = _tts(cfg, data_dir)
     for engine in (tts, getattr(tts, "fallback", None)):
         if hasattr(engine, "warm_up"):
             background.append(engine.warm_up())  # lokale Piper-Stimme laden (beim ersten Start: Download)
-    speech = create_local_speech(stt_prompt)
+    own_whisper = data_dir / "models" / "whisper-jarvis"
+    speech = create_local_speech(stt_prompt, str(own_whisper) if (own_whisper / "model.bin").exists() else None)
+    clips = ClipStore(data_dir / "voice", enabled=os.environ.get("JARVIS_KEEP_AUDIO", "1") != "0")
+    if speech is not None:
+        speech.recorder = clips.add  # gesprochene Sätze fürs Training der Spracherkennung
     if speech is not None and os.environ.get("JARVIS_STT", "").lower() == "local":
         # Standard ist die Erkennung des Browsers; Whisper lädt sonst erst, wenn jemand „Lokal“ wählt (/v1/audio)
         background.append(speech.warm_up())  # Modell laden (beim ersten Start: Download)
@@ -485,6 +492,24 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
                                   keep_alive=0, timeout_s=180.0)
 
         return {"models": await compare_models(local, registry, make)}
+
+    async def evaluate_models(names: list[str]) -> dict[str, int]:
+        local = container.router.local
+
+        def make(name: str) -> Any:
+            return OllamaProvider(base_url=str(local._client.base_url), model=name, num_ctx=local.num_ctx,
+                                  keep_alive=0, timeout_s=180.0)
+
+        return {r["model"]: r["correct"] for r in await compare_models(local, registry, make, names=names)}
+
+    trainer = SelfTrainer(
+        data_dir, clips=clips, fixes=lambda: dict(orchestrator.speech_fixes.data), evaluate=evaluate_models,
+        activate_llm=container.llm_settings.use_local, current_llm=lambda: str(getattr(container.router.local, "model", "")),
+        activate_whisper=(lambda path: speech.use_model(str(path))) if speech is not None else None,
+        current_whisper=lambda: str(getattr(getattr(speech, "transcriber", None), "model_name", "medium")))
+    container.selftrain = trainer
+    background.append(trainer.nightly(lambda: datetime.now(tz)))
+    register_selftrain_capabilities(registry, trainer)
 
     registry.register(Capability(
         name="system.model_compare", domain="system", risk_class="R0", timeout_s=900.0,

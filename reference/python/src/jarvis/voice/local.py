@@ -219,6 +219,7 @@ class LocalSpeech:
 
     def __init__(self, transcriber: Transcriber, *, wake_factory: Callable[[], WakeDetector] | None = None,
                  prompt: Callable[[], str] | None = None) -> None:
+        self.recorder: Callable[[bytes, str], Any] | None = None  # selftrain.ClipStore.add – Aufnahmen fürs Training
         self.transcriber = transcriber
         self.wake_factory = wake_factory
         self.prompt = prompt or (lambda: "Jarvis")
@@ -242,7 +243,18 @@ class LocalSpeech:
             started = time.monotonic()
             text = await asyncio.to_thread(self.transcriber, pcm, self.prompt())
             log.info("Whisper: %.1f s Audio in %.2f s", len(pcm) / 2 / RATE, time.monotonic() - started)
+            if self.recorder is not None and text.strip():
+                try:
+                    self.recorder(pcm, text)
+                except OSError:
+                    log.warning("Aufnahme fürs Training nicht gespeichert", exc_info=True)
             return text
+
+    def use_model(self, model: str) -> None:
+        """Selbst trainierte Erkennung übernehmen – lädt beim nächsten Satz neu."""
+        self.transcriber.model_name = model  # type: ignore[attr-defined]
+        self.transcriber._model = None  # type: ignore[attr-defined]
+        self.transcriber.state = "idle"  # type: ignore[attr-defined]
 
     def session(self) -> AudioSession:
         return AudioSession(self, self.wake_factory() if self.wake_factory else None)
@@ -319,7 +331,7 @@ class AudioSession:
         return [{"type": "wake", "score": score}]
 
 
-def create_local_speech(prompt: Callable[[], str] | None = None) -> LocalSpeech | None:
+def create_local_speech(prompt: Callable[[], str] | None = None, model: str | None = None) -> LocalSpeech | None:
     """Lokale Spracherkennung, wenn faster-whisper installiert ist (Extra „voice-local“) – sonst None."""
     if os.environ.get("JARVIS_STT", "").lower() in ("off", "browser"):
         return None
@@ -328,4 +340,4 @@ def create_local_speech(prompt: Callable[[], str] | None = None) -> LocalSpeech 
     except ImportError:
         log.info("Lokale Spracherkennung aus: faster-whisper fehlt (pip install 'jarvis-core[voice-local]')")
         return None
-    return LocalSpeech(WhisperTranscriber(), wake_factory=openwakeword_detector(), prompt=prompt)
+    return LocalSpeech(WhisperTranscriber(model), wake_factory=openwakeword_detector(), prompt=prompt)

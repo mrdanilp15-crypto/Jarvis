@@ -39,10 +39,10 @@ async def installed_models(provider: Any) -> list[str]:
 
 
 async def compare_models(provider: Any, registry: Any, make_provider: Callable[[str], Any],
-                         clock: Callable[[], float] = time.monotonic) -> list[dict[str, Any]]:
+                         clock: Callable[[], float] = time.monotonic, names: list[str] | None = None) -> list[dict[str, Any]]:
     known = frozenset(c.domain for c in registry.all())
     results = []
-    for name in await installed_models(provider):
+    for name in names if names is not None else await installed_models(provider):
         candidate = make_provider(name)
         times: list[float] = []
         correct, problems = 0, []

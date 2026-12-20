@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.18.0"
+STYLE_VERSION = "2.19.0"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -675,6 +675,26 @@ class PlainStyle:
         more = f" – insgesamt {len(turns)} Wortwechsel" if len(turns) > 5 else ""
         return f"{label} ging es zuletzt um: {_join(said)}{more}."
 
+    def train_text(self, r: dict[str, Any]) -> str:
+        ex, new, need = r.get("examples", {}), r.get("new", {}), r.get("minimum", {})
+        names = {"llm": "Sprachmodell", "speech": "Spracherkennung"}
+        if r.get("started"):
+            return (f"Sehr wohl. Ich trainiere jetzt {' und '.join(names[k] for k in r['kinds'])} mit Ihren Daten – "
+                    f"das dauert eine Weile, die Grafikkarte ist so lange beschäftigt. Fragen Sie „Wie weit ist das Training?“.")
+        if r.get("running"):
+            return (f"Ich trainiere gerade die {names.get(r['running'], r['running'])}: {round(100 * r.get('progress', 0))} Prozent. "
+                    f"{r.get('message', '')}").strip()
+        if r.get("reason") == "not_installed" or not r.get("ready", True):
+            head = "Die Trainings-Umgebung fehlt noch – einmal „JARVIS Training einrichten.cmd“ im JARVIS-Ordner starten."
+        elif r.get("reason") == "not_enough":
+            head = "Dafür habe ich noch zu wenig Neues gesammelt."
+        else:
+            head = ""
+        last = " ".join(v.get("message", "") for v in (r.get("last") or {}).values() if v.get("message"))
+        stand = (f"Gesammelt: {ex.get('llm', 0)} Gespräche ({new.get('llm', 0)} neu, ab {need.get('llm')} trainiere ich) und "
+                 f"{ex.get('speech', 0)} Sprachaufnahmen ({new.get('speech', 0)} neu, ab {need.get('speech')}).")
+        return " ".join(p for p in (head, stand, last and f"Zuletzt: {last}") if p)
+
     def habit_offer(self, idea: dict[str, Any]) -> str:
         days = {"daily": "jeden Tag", "weekdays": "werktags", "weekend": "am Wochenende"}[idea["days"]]
         return (f"Mir ist aufgefallen: Das sagen Sie {days} gegen {idea['time']} Uhr. "
@@ -1104,6 +1124,8 @@ class JarvisStyle(PlainStyle):
             return "", f"{verbatim(result['word'][:1].upper() + result['word'][1:])} schreibt man: {result['letters']}."
         if capability == "info.translate" and isinstance(result, dict):
             return "", f"Auf {result['language']}: {verbatim(result['translation'])}"
+        if capability in ("system.train", "system.train_status") and isinstance(result, dict):
+            return "", self.train_text(result)
         if capability == "assistant.history" and isinstance(result, dict):
             return "", self.history_text(result)
         if capability == "assistant.day_review" and isinstance(result, dict):

@@ -17,7 +17,7 @@
     homeNow: $("#home-now"), homeError: $("#home-error"), homeSetup: $("#home-setup"), homeFound: $("#home-found"),
     homeUrl: $("#home-url"), homeSearch: $("#home-search"), homeLogin: $("#home-login"), homeToken: $("#home-token"),
     homeTokenSave: $("#home-token-save"), homeConnected: $("#home-connected"), homeRooms: $("#home-rooms"),
-    learnedList: $("#learned-list"), memList: $("#mem-list"), memError: $("#mem-error"), memEmpty: $("#mem-empty"), memFilter: $("#mem-filter"),
+    trainState: $("#train-state"), trainNow: $("#train-now"), learnedList: $("#learned-list"), memList: $("#mem-list"), memError: $("#mem-error"), memEmpty: $("#mem-empty"), memFilter: $("#mem-filter"),
     protoList: $("#proto-list"), protoNew: $("#proto-new"), protoEdit: $("#proto-edit"), protoName: $("#proto-name"),
     protoTriggers: $("#proto-triggers"), protoSteps: $("#proto-steps"), protoSave: $("#proto-save"),
     protoCancel: $("#proto-cancel"), protoTime: $("#proto-time"), protoDays: $("#proto-days"), protoError: $("#proto-error"),
@@ -3360,12 +3360,26 @@
     async load() {
       try {
         ({ memories: this.items } = await api("GET", "/v1/settings/memory"));
+        this.showTraining(await api("GET", "/v1/training").catch(() => null));
         ({ learned: this.learned, speech_fixes: this.fixes = [], training_examples: this.examples = 0 } = await api("GET", "/v1/settings/learned"));
         els.memError.hidden = true;
       } catch (err) { this.fail(err); return; }
       this.render();
     },
     learned: [],
+    showTraining(t) {
+      if (!t) { els.trainState.textContent = "Selbsttraining ist hier nicht verfügbar."; els.trainNow.disabled = true; return; }
+      const names = { llm: "Sprachmodell", speech: "Spracherkennung" };
+      const parts = [];
+      if (!t.ready) parts.push("⚠ Trainings-Umgebung fehlt – einmal „JARVIS Training einrichten.cmd“ starten.");
+      if (t.running) parts.push(`⏳ Trainiere ${names[t.running]}: ${Math.round(100 * (t.progress || 0))} % – ${t.message || ""}`);
+      parts.push(`Gesammelt: ${t.examples.llm} Gespräche (${t.new.llm} neu, ab ${t.minimum.llm}) · ${t.examples.speech} Sprachaufnahmen (${t.new.speech} neu, ab ${t.minimum.speech})`);
+      for (const [kind, last] of Object.entries(t.last || {})) parts.push(`Zuletzt ${names[kind]} (${last.at}): ${last.message}`);
+      els.trainState.replaceChildren(...parts.map((p) => el("span", "note", p)));
+      els.trainNow.disabled = !t.ready || Boolean(t.running);
+      clearTimeout(this.trainTimer);
+      if (t.running && els.settings.open) this.trainTimer = setTimeout(async () => this.showTraining(await api("GET", "/v1/training").catch(() => null)), 5000);
+    },
     renderLearned() {
       els.learnedList.replaceChildren(...(this.learned.length ? this.learned.map((c) => {
         const li = el("li");
@@ -3416,6 +3430,9 @@
     },
   };
   els.memFilter?.addEventListener("input", () => memories.render());
+  els.trainNow?.addEventListener("click", async () => {
+    try { memories.showTraining(await api("POST", "/v1/training", { kind: "all", force: true })); } catch (err) { memories.fail(err); }
+  });
 
   // ---------------------------------------------------------------- Protokolle (Einstellungen)
   const protocols = {

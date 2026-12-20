@@ -558,6 +558,27 @@ paths:
                         content: { type: string }
                         household: { type: boolean }
                         created_at: { type: string, format: date-time }
+  /v1/training:
+    get:
+      tags: [Einstellungen]
+      summary: Stand des Selbsttrainings (gesammelte Beispiele, Fortschritt, letzte Ergebnisse)
+      operationId: trainingStatus
+      responses:
+        "200": { description: Stand }
+    post:
+      tags: [Einstellungen]
+      summary: Selbsttraining starten (Sprachmodell und/oder Spracherkennung)
+      operationId: trainingStart
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind: { type: string, enum: [all, llm, speech] }
+                force: { type: boolean }
+      responses:
+        "200": { description: "Gestartet oder Grund, warum nicht" }
   /v1/settings/learned:
     get:
       tags: [Einstellungen]

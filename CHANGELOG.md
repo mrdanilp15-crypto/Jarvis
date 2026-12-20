@@ -1,5 +1,21 @@
 # Änderungsprotokoll
 
+## Jarvis-Modul 2.19.0 – 2026-12-20
+
+### Neu – JARVIS trainiert sich selbst
+- **Sprachmodell nachtrainieren** (LoRA auf Llama 3.1 8B, 4-Bit, passt auf 8 GB Grafikspeicher): aus den gesammelten
+  Gesprächen samt Werkzeugaufrufen, ohne „Das war falsch“-Fälle. Ergebnis ist ein Ollama-Modell „jarvis-eigen-…“.
+- **Spracherkennung nachtrainieren** (Whisper small): JARVIS speichert gesprochene Sätze der lokalen Erkennung
+  (data/voice, abschaltbar mit JARVIS_KEEP_AUDIO=0) und trainiert mit dem Text, der zum Befehl geführt hat – gelernte
+  Hörfehler korrigieren die Beschriftung. Ergebnis: data/models/whisper-jarvis, wird beim Start automatisch geladen.
+- **Nur Verbesserungen werden übernommen**: neues Sprachmodell gegen das bisherige im Werkzeugtest, neue
+  Spracherkennung gegen die bisherige auf zurückgehaltenen Aufnahmen (Wortfehlerquote).
+- **Von selbst**: jede Nacht gegen 3 Uhr, sobald 200 neue Gespräche bzw. 80 neue Aufnahmen da sind; sofort mit
+  „Jarvis, trainiere dich“ oder Zahnrad → Gedächtnis → „Jetzt trainieren“. „Wie weit ist das Training?“ meldet den Stand.
+- **Whisper kennt gelernte Wörter**: Namen und Begriffe aus korrigierten Hörfehlern und gelernten Befehlen gehen als
+  Wörterbuch an die Erkennung.
+- **Einrichtung**: einmalig „JARVIS Training einrichten.cmd“ (eigene Python-Umgebung mit PyTorch/CUDA, ca. 5 GB).
+
 ## Jarvis-Modul 2.18.0 – 2026-12-20
 
 ### Neu – noch mehr selbst lernen

@@ -67,6 +67,7 @@ class Container:
     protocols: Any = None  # Protokolle („Protokoll Gute Nacht“, protocols.ProtocolStore)
     calendar: Any = None  # Kalender (agenda.CalendarService) – für den nächsten Termin in der Begrüßung
     devices: Any = None  # gekoppelte Raumgeräte (devices.DeviceRegistry)
+    selftrain: Any = None  # Selbsttraining (selftrain.SelfTrainer)
     memory: Any = None  # Gedächtnis (memory.MemoryService) – im Zahnrad ansehen, ändern, löschen
     wake: Any = None  # rooms.WakeArbiter: bei mehreren Geräten antwortet nur das nächste
 
@@ -127,6 +128,11 @@ def turn_to_json(result: TurnResult) -> dict[str, Any]:
 
 class ClaudeKeyIn(BaseModel):
     api_key: str = Field(min_length=10, max_length=300, description="Anthropic-API-Schlüssel (sk-ant-…)")
+
+
+class TrainIn(BaseModel):
+    kind: Literal["all", "llm", "speech"] = "all"
+    force: bool = Field(default=False, description="Auch mit wenigen neuen Beispielen trainieren")
 
 
 class MemoryIn(BaseModel):
@@ -431,6 +437,20 @@ def create_app(container: Container) -> FastAPI:
         items = await memory_service().everything(user_id=memory_user(who), limit=200)
         return {"memories": [{"id": i.id, "content": i.content, "household": i.user_id is None,
                               "created_at": i.created_at.isoformat()} for i in items]}
+
+    def trainer() -> Any:
+        if container.selftrain is None:
+            raise JarvisError("JRV-NFD-001", "Selbsttraining ist in dieser Installation nicht eingerichtet")
+        return container.selftrain
+
+    @app.get("/v1/training", tags=["Einstellungen"])
+    async def training_status(who: Principal = Depends(principal)) -> dict:
+        """Selbsttraining: gesammelte Beispiele, ob die Trainings-Umgebung da ist, Fortschritt, letzte Ergebnisse."""
+        return trainer().snapshot()
+
+    @app.post("/v1/training", tags=["Einstellungen"])
+    async def training_start(body: TrainIn, who: Principal = Depends(household_adult)) -> dict:
+        return trainer().start(["llm", "speech"] if body.kind == "all" else [body.kind], force=body.force)
 
     @app.get("/v1/settings/learned", tags=["Einstellungen"])
     async def list_learned(who: Principal = Depends(principal)) -> dict:

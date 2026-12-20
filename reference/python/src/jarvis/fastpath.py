@@ -843,6 +843,10 @@ _LANG = r"(?P<lang>englisch|französisch|spanisch|italienisch|türkisch|polnisch
         r"griechisch|kroatisch|schwedisch|dänisch|tschechisch|ukrainisch|japanisch|chinesisch|arabisch|deutsch)"
 TRANSLATE = [re.compile(r"^(?:übersetz|übersetze)(?: mir)?(?: bitte)? (?P<text>.+?) (?:auf|ins|in) " + _LANG + r"$"),
              re.compile(r"^(?:was heißt|was bedeutet|wie sagt man) (?P<text>.+?) (?:auf|in) " + _LANG + r"$")]
+TRAIN = re.compile(r"^(?:trainier|trainiere|train) dich(?: (?:jetzt|selbst|neu))?$|^(?:starte?|beginne?) (?:das |dein )?(?:selbst)?training$|"
+                   r"^lerne? (?:jetzt )?(?:aus (?:unseren|meinen) gesprächen|dazu)$|^verbessere dich(?: selbst)?$")
+TRAIN_STATUS = re.compile(r"^(?:wie weit ist (?:das|dein) training|(?:selbst)?training ?status|wie läuft (?:das|dein) training|"
+                          r"was hast du (?:schon )?gelernt|wie schlau bist du (?:schon|geworden))$")
 HISTORY = re.compile(r"^(?:was|worüber) (?:haben|hatten) wir (?P<day>heute|gestern|vorhin|eben)(?: so)? (?:besprochen|geredet|gesprochen)"
                      r"(?: über)?$|^was habe ich dich (?P<day2>heute|gestern) gefragt$")
 DAY_REVIEW = re.compile(r"^(?:tagesrückblick|tages ?bilanz|rückblick(?: auf (?:heute|den tag))?|wie war (?:mein|unser) tag|"
@@ -1105,6 +1109,10 @@ class FastPath:
         for pattern in TRANSLATE:
             if (m := pattern.match(simple)) and len(m["text"].split()) <= 40:
                 return FastPathMatch("info.translate", {"text": m["text"].strip(" ,"), "language": m["lang"]}, 0.93, "translate")
+        if TRAIN.match(simple):
+            return FastPathMatch("system.train", {"kind": "all", "force": True}, 0.95, "train")
+        if TRAIN_STATUS.match(simple):
+            return FastPathMatch("system.train_status", {}, 0.95, "train_status")
         if m := HISTORY.match(simple):
             day = m["day"] or m["day2"]
             return FastPathMatch("assistant.history", {"day": "yesterday" if day == "gestern" else "today"}, 0.94, "history")

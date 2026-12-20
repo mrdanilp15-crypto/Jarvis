@@ -1117,3 +1117,4 @@ body[data-fx="aus"] .card > .sheen { display: none; }
 #mem-filter { width: 100%; margin: 0 0 10px; }
 .memories .name { white-space: normal; }
 #panel-memory h3 { margin: 18px 0 6px; font-size: 0.95rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent, #6cf); }
+#train-state { display: flex; flex-direction: column; gap: 4px; }

@@ -298,3 +298,15 @@ class TrainingLog:
             return 0
         with self.path.open(encoding="utf-8") as f:
             return sum(1 for line in f if '"said"' in line)
+
+
+def learned_vocabulary(fixes: Any, learned: Any, limit: int = 40) -> list[str]:
+    """Wörter, die Whisper kennen soll: aus korrigierten Hörfehlern und gelernten Sätzen (Namen, Sender, Räume)."""
+    texts = list((fixes.data.values() if fixes is not None else [])) + \
+        [v.get("said", "") for v in (learned.items.values() if learned is not None else [])]
+    words: list[str] = []
+    for text in texts:
+        for word in re.findall(r"\b[A-ZÄÖÜ][\wäöüß-]{2,}|\b\w*\d\w*\b", text):
+            if word not in words and word.lower() not in ("jarvis", "mach", "spiel", "schalte", "bitte"):
+                words.append(word)
+    return words[-limit:]
