@@ -759,6 +759,7 @@ paths:
                 data: { type: string, description: "Dateiinhalt als Base64 bzw. Data-URL, höchstens 10 MB" }
                 question: { type: string, maxLength: 2000 }
                 keep: { type: boolean, default: true, description: "Kopie in den Wissensordner legen" }
+                answer: { type: boolean, default: true, description: "false = nur bereitlegen; die Frage kommt danach als normale Nachricht" }
       responses:
         "200":
           description: Antwort von JARVIS (wie bei messages) plus Name und Länge des Dokuments

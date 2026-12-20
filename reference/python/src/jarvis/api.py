@@ -210,6 +210,8 @@ class DocumentIn(BaseModel):
     data: str = Field(min_length=4, max_length=14_000_000, description="Dateiinhalt als Base64 (PDF, DOCX, TXT, MD, CSV)")
     question: str | None = Field(default=None, max_length=2000)
     keep: bool = Field(default=True, description="Kopie in den Wissensordner legen (später durchsuchbar)")
+    answer: bool = Field(default=True, description="Gleich antworten; false = nur bereitlegen (die Oberfläche fragt dann "
+                                                    "per WebSocket, damit die Antwort wie gewohnt gesprochen wird)")
 
 
 class SpeechIn(BaseModel):
@@ -605,6 +607,39 @@ def create_app(container: Container) -> FastAPI:
         image = await container.smarthome.camera_snapshot(entity_id)
         return {"entity_id": entity_id, "image": "data:image/jpeg;base64," + base64.b64encode(image).decode()}
 
+    async def scanned_pdf_text(raw: bytes, pages: int = 3) -> str:
+        """Eingescanntes PDF: die Bilder der ersten Seiten vom lokalen Bildmodell ablesen lassen (langsam, ungefähr)."""
+        import io
+
+        from pypdf import PdfReader
+
+        def images() -> list[bytes]:
+            out: list[bytes] = []
+            for page in PdfReader(io.BytesIO(raw)).pages[:pages]:
+                for image in list(page.images)[:1]:
+                    try:
+                        picture = image.image  # Pillow: in PNG umwandeln (Scans sind oft CCITT/JPX)
+                        buffer = io.BytesIO()
+                        picture.convert("RGB").save(buffer, format="PNG")
+                        out.append(buffer.getvalue())
+                    except Exception:
+                        out.append(image.data)
+            return out
+
+        try:
+            found = await asyncio.to_thread(images)
+        except Exception:
+            return ""
+        texts = []
+        for number, picture in enumerate(found, start=1):
+            try:
+                read = await container.vision.describe(
+                    picture, "Lies den gesamten Text auf diesem Bild Wort für Wort ab. Gib nur den Text aus, ohne Kommentar.")
+            except JarvisError:
+                break
+            texts.append(f"[Seite {number}]\n{read}")
+        return "\n\n".join(texts).strip()
+
     @app.post("/v1/conversations/{conversation_id}/document")
     async def post_document(conversation_id: str, body: DocumentIn, who: Principal = Depends(principal)) -> dict:
         """Dokument hochladen (PDF, Word, Text): JARVIS liest es lokal, fasst es zusammen und beantwortet Fragen dazu."""
@@ -633,6 +668,8 @@ def create_app(container: Container) -> FastAPI:
                 raise JarvisError("JRV-VAL-002", f"Dokument nicht lesbar: {exc}",
                                   user_message="Aus diesem Dokument bekomme ich keinen Text heraus.") from exc
         text = re.sub(r"[ \t]+", " ", text).strip()
+        if len(text) < 20 and suffix == ".pdf" and container.vision is not None:
+            text = await scanned_pdf_text(raw)  # eingescannt: Seitenbilder vom Bildmodell ablesen lassen
         if len(text) < 20:
             raise JarvisError("JRV-VAL-002", "Kein Text im Dokument",
                               user_message="In dem Dokument steht kein lesbarer Text – vielleicht ist es ein Scan.")
@@ -644,6 +681,8 @@ def create_app(container: Container) -> FastAPI:
             except OSError:
                 pass
         container.orchestrator.attach_document(conversation_id, name, text)
+        if not body.answer:
+            return {"text": None, "document": {"name": name, "characters": len(text)}}
         question = body.question or "Fasse das Dokument in drei, vier Sätzen zusammen: worum geht es, was ist wichtig?"
         result = await container.run_turn(TurnRequest(text=question, session_id=conversation_id, principal=who), channel="app")
         return {**turn_to_json(result), "document": {"name": name, "characters": len(text)}}

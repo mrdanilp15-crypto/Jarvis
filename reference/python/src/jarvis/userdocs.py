@@ -49,6 +49,55 @@ def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
+_FILLER = set("""der die das den dem des ein eine einer einen einem und oder mit für fuer von vom zum zur auf aus bei
+ist sind war wie was wer wo welche welcher welches gibt steht stehen ich mir mich mein meine will möchte moechte wissen
+bitte dazu dokument dokuments datei drin darin nicht noch auch nur kannst kann sag sage zeig zeige alle alles über ueber
+fasse zusammen kurz worum geht wichtig""".split())
+
+
+def excerpt(text: str, question: str, limit: int = 9000, block: int = 1200) -> tuple[str, bool]:
+    """Lange Dokumente: Anfang plus die Stellen, die zur Frage passen (statt nur der ersten Seiten).
+
+    Gibt (Text, gekürzt?) zurück. Passt das Dokument ganz hinein, kommt es unverändert zurück."""
+    if len(text) <= limit:
+        return text, False
+    terms = {w for w in re.findall(r"[a-zäöüß0-9]{3,}", question.lower()) if w not in _FILLER}
+    parts: list[str] = []
+    current = ""
+    for line in text.splitlines():
+        if current and len(current) + len(line) > block:
+            parts.append(current)
+            current = ""
+        current += line + "\n"
+    if current:
+        parts.append(current)
+
+    def score(part: str) -> int:
+        low = part.lower()
+        return sum(low.count(term) for term in terms)
+
+    ranked = sorted(range(1, len(parts)), key=lambda i: -score(parts[i]))
+    chosen, used = {0}, len(parts[0])
+    for i in ranked:
+        if score(parts[i]) == 0 or used + len(parts[i]) > limit:
+            continue
+        chosen.add(i)
+        used += len(parts[i])
+    if len(chosen) == 1:  # nichts passt: einfach der Anfang
+        for i in range(1, len(parts)):
+            if used + len(parts[i]) > limit:
+                break
+            chosen.add(i)
+            used += len(parts[i])
+    out, last = [], -1
+    for i in sorted(chosen):
+        if last >= 0 and i != last + 1:
+            out.append("[…]\n")
+        out.append(parts[i])
+        last = i
+    return "".join(out), True
+
+
 def chunks(text: str) -> list[str]:
     out, current = [], ""
     for paragraph in re.split(r"\n\s*\n|\r\n\r\n", text):

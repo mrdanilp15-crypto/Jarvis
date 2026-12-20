@@ -3875,7 +3875,7 @@
       if (file.size > 10_000_000) { addSystem("Das Dokument ist zu groß (höchstens 10 MB).", true); return; }
       this.busy = true;
       if (!tts.busy) setState("thinking", `Ich lese ${file.name} …`);
-      addSystem(`📄 ${file.name} wird gelesen …`);
+      addSystem(`📄 ${file.name} wird gelesen …${/\.pdf$/i.test(file.name) ? " (eingescannte Seiten dauern länger)" : ""}`);
       try {
         const data = await new Promise((resolve, reject) => {
           const reader = new FileReader();
@@ -3884,10 +3884,12 @@
           reader.readAsDataURL(file);
         });
         const result = await api("POST", `/v1/conversations/${encodeURIComponent(sessionId)}/document`,
-                                 { name: file.name, data, question: question || null });
-        addMessage("jarvis", result.text, `JARVIS · ${timeNow()} · 📄 ${result.document?.name || file.name}`);
-        tts.speak(result.text);
-        flash("found");
+                                 { name: file.name, data, answer: false });
+        addSystem(`📄 ${result.document?.name || file.name} gelesen (${Math.round((result.document?.characters || 0) / 1000)} Tsd. Zeichen) – fragen Sie mich dazu.`);
+        // Frage über den normalen Weg: Antwort kommt gestreamt und wird wie jede andere gesprochen
+        this.busy = false;
+        if (state === "thinking" && !turn) setState("idle");
+        sendText(question || "Fasse das Dokument kurz zusammen: worum geht es, was ist wichtig?");
       } catch (err) {
         addSystem(err.message, true);
         flash("error");

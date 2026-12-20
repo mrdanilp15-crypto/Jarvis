@@ -1,5 +1,11 @@
 # Änderungsprotokoll
 
+## 2.25.1
+
+- Dokumente: Bei langen Dateien bekommt das Sprachmodell jetzt den Anfang plus die zur Frage passenden Stellen (auch zur vorigen Frage) statt nur der ersten 9.000 Zeichen – Einträge weit hinten (z. B. Seat/Cupra in einem Felgengutachten) werden gefunden. Antwort auf Deutsch, nur aus dem Dokument.
+- Dokumente: Die Antwort läuft über den normalen Weg (WebSocket) und wird wie jede andere vorgelesen.
+- Eingescannte PDFs: Ohne Text liest das lokale Bildmodell die ersten drei Seiten ab (langsam, ungefähr).
+
 ## 2.25.0
 
 - **Von sich aus Bescheid sagen:** ca. 30 Minuten vor Terminen, kurz vor Regen und bei fast voller Festplatte – jede Meldung nur einmal, Ruhezeit 22–7 Uhr. „Sag mir nicht mehr von selbst Bescheid“ / „Hinweise an“; `JARVIS_PROACTIVE=0`.
