@@ -350,6 +350,7 @@ paths:
               additionalProperties: false
               properties:
                 local_model: { type: string, maxLength: 120, examples: ["qwen2.5:7b-instruct"] }
+                big_model: { type: string, maxLength: 120, examples: ["qwen2.5:14b-instruct"], description: "Größeres lokales Modell für schwierige Fragen; „none“ schaltet es ab." }
                 claude_model: { enum: [claude-opus-5-5, claude-sonnet-5-5, claude-fable-5-1] }
                 mode: { enum: [auto, cloud, local], description: "auto = schwierige Fragen an Claude; Sensibles bleibt immer lokal" }
       responses:

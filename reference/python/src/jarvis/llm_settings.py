@@ -108,6 +108,7 @@ class LLMSettings:
             "mode": self.router.mode,
             "local": {
                 "model": self.local.model,
+                "big_model": self.big_model,
                 "status": self.status(),
                 "reachable": reachable,
                 "installed": [{"name": m["name"], "size_gb": round(m["size"] / 1e9, 1)} for m in installed],
@@ -139,6 +140,33 @@ class LLMSettings:
         if previous != model:
             await self.local.unload(previous)  # Speicher freigeben, sonst liegen beide im RAM
         self._restart_warm_up()
+
+    @property
+    def big_model(self) -> str | None:
+        """Größeres lokales Modell für schwierige Fragen (Pläne, Erklärungen, Texte) – einfache bleiben beim schnellen."""
+        return self.saved.get("big_model") or None
+
+    async def set_big_model(self, model: str) -> None:
+        if model in ("", "none", "aus"):
+            self.saved.pop("big_model", None)
+        else:
+            installed = {m["name"] for m in await self.local.list_models()}
+            if not _installed(model, installed):
+                raise JarvisError("JRV-VAL-001", f"Modell {model} nicht installiert",
+                                  user_message=f"{model} ist noch nicht heruntergeladen.")
+            self.saved["big_model"] = model
+        self._save()
+
+    def provider_for(self, provider: Any, complexity: str) -> Any:
+        """Schwierige Frage + großes Modell gewählt: eine Kopie des lokalen Anbieters mit dem großen Modell."""
+        big = self.big_model
+        if provider is not self.local or complexity != "complex" or not big or big == self.local.model:
+            return provider
+        import copy
+
+        clone = copy.copy(self.local)
+        clone.model = big
+        return clone
 
     def start_pull(self, model: str, *, activate: bool = True) -> None:
         model = model.strip().lower()

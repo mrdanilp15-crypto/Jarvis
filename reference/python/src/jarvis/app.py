@@ -282,6 +282,8 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
         await notifier.send(alarm.actor, message, area=alarm.area)  # dort, wo er gestellt wurde
         if not alarm.actor.startswith("device:"):  # Küchen-Timer bleiben in der Küche
             await agents.notify("JARVIS", text)  # Windows-Hinweis, auch ohne offenes JARVIS-Fenster
+        if alarm.label == "Aufstehen" and not alarm.late and os.environ.get("JARVIS_MORNING", "1") != "0":
+            asyncio.create_task(morning(alarm.actor))  # Morgenroutine: Briefing, danach der Lieblingssender
 
     scheduler = AlarmScheduler(notify=announce, path=data_dir / "alarms.json")
 
@@ -396,12 +398,36 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
     async def tell(actor: str, text: str, kind: str = "watch", **extra: Any) -> None:
         await notifier.send(actor, {"type": "notification", "kind": kind, "id": new_id("ntf"), "text": text, **extra})
 
-    watcher = WatchService(data_dir / "watchers.json", tell)
+    async def fetch_html(url: str) -> str:  # Preis-Beobachter: Produktseite laden (ohne Cookies, normaler Browser-Kopf)
+        response = await web._client.get(url, headers={"Accept-Language": "de-DE,de;q=0.9"})
+        response.raise_for_status()
+        return response.text
+
+    watcher = WatchService(data_dir / "watchers.json", tell, fetch=fetch_html if web is not None else None)
     register_watch_capabilities(registry, watcher)
     background.append(watcher.run())
 
     def household() -> Principal | None:  # wer zeitgesteuerte Protokolle ausführt: der erste Erwachsene des Haushalts
         return next((p for p in tokens.values() if p.role in ("admin", "adult") and p.actor.startswith("user:")), None)
+
+    async def morning(actor: str) -> None:
+        """Nach dem Wecker: Protokoll „Morgenbriefing“ (Wetter, Termine, Nachrichten) und danach Musik.
+        Wer das nicht will, löscht das Protokoll im Zahnrad – oder setzt JARVIS_MORNING=0."""
+        await asyncio.sleep(25)  # erst klingeln und aufwachen lassen
+        protocol = next((p for p in orchestrator.protocols.items if p.id == "morgenbriefing"), None)
+        who = next((p for p in tokens.values() if p.actor == actor), None) or household()
+        if protocol is None or who is None:
+            return
+        from .protocols import ProtocolMatch
+
+        request = TurnRequest(text="Morgenbriefing", session_id="morning", principal=who)
+        try:
+            result = await orchestrator._run_protocol(ProtocolMatch(protocol), request, situation(who, "voice"),
+                                                      unattended=True)
+        except Exception:
+            log.exception("Morgenroutine fehlgeschlagen")
+            return
+        await tell(who.actor, f"Guten Morgen. {result.text}", kind="protocol", card=result.card, then="Spiel Musik")
 
     async def run_scheduled(protocol: Any) -> None:
         who = household()

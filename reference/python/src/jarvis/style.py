@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.21.0"
+STYLE_VERSION = "2.22.0"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -680,6 +680,38 @@ class PlainStyle:
             return f"{dims} sind {num_de(value, 2)} Kubikmeter, also rund {num_de(round(r['liters']))} Liter."
         return f"Das macht {num_de(value, 4)}."
 
+    def leave_text(self, done: list[str]) -> str:
+        sir = f", {self.address}" if getattr(self, "address", None) else ""
+        body = " ".join(re.sub(r"^(?:Sehr wohl|Selbstverständlich|Gern|Erledigt)[,.]?\s*(?:Sir[.,]?\s*)?", "", d) for d in done if d)
+        return f"Bis später{sir}. {body}".strip() if body else f"Bis später{sir}. Ich halte hier die Stellung."
+
+    def return_text(self, minutes: int | None, done: list[str]) -> str:
+        sir = f", {self.address}" if getattr(self, "address", None) else ""
+        away = ""
+        if minutes is not None and minutes >= 1:
+            hours, rest = divmod(minutes, 60)
+            span = (f"{hours} Stunde{'n' if hours != 1 else ''}" + (f" und {rest} Minuten" if rest else "")) if hours \
+                else f"{minutes} Minute{'n' if minutes != 1 else ''}"
+            away = f" Sie waren {span} unterwegs."
+        body = " ".join(d for d in done if d)
+        return f"Willkommen zurück{sir}.{away} {body}".strip()
+
+    def notes_export(self, count: int) -> str:
+        if not count:
+            return "Es gibt noch keine Notizen zum Speichern."
+        return f"Ich speichere {count} Notiz{'en' if count != 1 else ''} als Datei – sie landet in Ihrem Download-Ordner."
+
+    def route_text(self, r: dict[str, Any]) -> str:
+        if r.get("error"):
+            return str(r["error"]).split(" Frage den Nutzer")[0].rstrip(". ") + "."
+        hours, minutes = divmod(int(r["minutes"]), 60)
+        span = (f"{hours} Stunde{'n' if hours != 1 else ''}" + (f" {minutes} Minuten" if minutes else "")) if hours \
+            else f"{minutes} Minuten"
+        dest = str(r["destination"]).split(",")[0]
+        origin = str(r["origin"]).split(",")[0]
+        return (f"Von {origin} nach {dest} sind es {r['km']} Kilometer, mit dem Auto etwa {span} – "
+                f"ohne aktuellen Verkehr gerechnet.")
+
     def memory_answer(self, facts: list[str], question: str | None) -> str:
         if not facts:
             return ("Das haben Sie mir noch nicht verraten, Sir. Sagen Sie es mir einfach – ich merke es mir."
@@ -1174,6 +1206,8 @@ class JarvisStyle(PlainStyle):
             return "", self.news_text(result)
         if capability.startswith("lists.") and isinstance(result, dict):
             return self.list_text(capability, result)
+        if capability == "info.route" and isinstance(result, dict):
+            return "", self.route_text(result)
         if capability == "info.calc" and isinstance(result, dict):
             return "", self.calc_text(result)
         if capability == "media.radio_favorite" and isinstance(result, dict):

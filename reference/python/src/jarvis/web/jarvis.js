@@ -1436,6 +1436,7 @@
     if (result.card?.type === "protocol") showProtocol(result.card);
     if (result.card?.type === "mail") showMail(result.card);
     else if (result.card?.type === "vision") vision.capture(result.card.question);
+    else if (result.card?.type === "download") saveFile(result.card.filename, result.card.text);
     else if (mailShown) { mailShown = null; cards.remove("mail"); }  // Entwurf abgebrochen: anderer Wunsch
     const researched = result.route === "research" || result.route?.endsWith(":research");
     const web = actions.find((a) => a.capability === "web.search" && a.status === "succeeded");
@@ -2928,9 +2929,33 @@
   }
 
   // Timer abgelaufen, Erinnerung, Termin: JARVIS meldet sich von selbst – auch mitten in einer Antwort
+  // Datei im Download-Ordner ablegen (Notizen) – ohne Server-Link, direkt aus dem Text
+  function saveFile(name, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const a = el("a");
+    a.href = url;
+    a.download = name || "JARVIS.txt";
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  // Nach einer Meldung ein Folgebefehl (Morgenroutine: erst das Briefing sprechen, dann Musik)
+  function afterSpeaking(command) {
+    let waited = 0;
+    const tick = () => {
+      waited += 500;
+      if ((tts.busy || turn) && waited < 120000) { setTimeout(tick, 500); return; }
+      sendText(command);
+    };
+    setTimeout(tick, 1500);
+  }
+
   function onNotification(message) {
     const text = (message.text || "").trim();
     if (!text) return;
+    if (message.then) afterSpeaking(message.then);
     const item = addMessage("jarvis", text, `JARVIS · ${timeNow()} · ${NOTICE_LABELS[message.kind] ?? "Hinweis"}`);
     item.classList.add("notice");
     flash("alert");
@@ -3144,10 +3169,15 @@
         const side = el("span", "side");
         if (active) side.append(el("span", `badge ${local.status === "ready" ? "ok" : "busy"}`, `aktiv · ${LOCAL_STATE[local.status] || "…"}`));
         else if (m.installed) {
-          side.append(el("span", "badge", "installiert"));
+          const big = m.name === local.big_model || `${m.name}:latest` === local.big_model;
+          side.append(el("span", `badge${big ? " ok" : ""}`, big ? "für schwierige Fragen" : "installiert"));
           const use = button("Verwenden", "btn small", () => this.change({ local_model: m.name }));
           use.disabled = pulling;
-          side.append(use);
+          const hard = button(big ? "Nicht mehr für Schwieriges" : "Für schwierige Fragen", "btn small",
+            () => this.change({ big_model: big ? "none" : m.name }));
+          hard.title = "Einfache Fragen beantwortet weiter das aktive Modell, schwierige (Pläne, Erklärungen, Texte) dieses.";
+          hard.disabled = pulling;
+          side.append(use, hard);
         } else {
           const get = button("Herunterladen", "btn small", () => this.pull(m.name));
           get.disabled = pulling;

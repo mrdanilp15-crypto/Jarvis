@@ -30,18 +30,25 @@ PARTIAL = (".crdownload", ".part", ".tmp", ".opdownload", ".download")
 @dataclass
 class Watch:
     id: str
-    kind: str  # battery | process | download
+    kind: str  # battery | process | download | price
     actor: str
     value: str = ""  # Prozent bzw. Programmname
     baseline: list[str] = field(default_factory=list)  # download: Dateien, die schon da waren
     seen: bool = False  # process: lief mindestens einmal
     created: float = field(default_factory=time.time)
+    limit: float = 0.0  # price: Preisgrenze in Euro
+    checked: float = 0.0  # price: zuletzt nachgesehen
+    price: float | None = None  # price: zuletzt gefundener Preis
 
     def describe(self) -> str:
         if self.kind == "battery":
             return f"der Akku unter {self.value} Prozent fällt"
         if self.kind == "process":
             return f"{self.value} fertig ist"
+        if self.kind == "price":
+            host = re.sub(r"^https?://(?:www\.)?", "", self.value).split("/")[0]
+            now = f" (zuletzt {euro(self.price)})" if self.price else ""
+            return f"der Preis auf {host} unter {euro(self.limit)} fällt{now}"
         return "der Download fertig ist"
 
 
@@ -71,8 +78,10 @@ class Probes:
 
 class WatchService:
     def __init__(self, path: Path | None, notify: Callable[[str, str], Awaitable[None]],
-                 probes: Probes | None = None, clock: Callable[[], float] = time.time) -> None:
+                 probes: Probes | None = None, clock: Callable[[], float] = time.time,
+                 fetch: Callable[[str], Awaitable[str]] | None = None, price_every_s: float = 3 * 3600) -> None:
         self.path, self.notify, self.probes, self.clock = path, notify, probes or Probes(), clock
+        self.fetch, self.price_every_s = fetch, price_every_s  # Preis-Beobachter: Seite alle 3 Stunden laden
         self.items: list[Watch] = self._load()
 
     def _load(self) -> list[Watch]:
@@ -87,10 +96,12 @@ class WatchService:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps([asdict(w) for w in self.items], ensure_ascii=False, indent=1), encoding="utf-8")
 
-    def add(self, kind: str, actor: str, value: str = "") -> Watch:
+    def add(self, kind: str, actor: str, value: str = "", limit: float = 0.0) -> Watch:
         if len([w for w in self.items if w.actor == actor]) >= MAX_WATCHES:
             raise JarvisError("JRV-VAL-001", "Zu viele Beobachter", user_message="Es laufen schon sehr viele Beobachter.")
-        watch = Watch(new_id("wch"), kind, actor, value)
+        watch = Watch(new_id("wch"), kind, actor, value, limit=limit)
+        if kind == "price" and self.fetch is None:
+            raise JarvisError("JRV-NFD-001", "Preisbeobachtung ohne Internet", user_message="Preise kann ich hier nicht abrufen.")
         if kind == "process":
             if not self.probes.running(value):
                 raise JarvisError("JRV-NFD-001", f"{value} läuft nicht",
@@ -121,7 +132,7 @@ class WatchService:
         changed = False
         for w in list(self.items):
             try:
-                text = self._evaluate(w)
+                text = await self._price(w) if w.kind == "price" else self._evaluate(w)
             except Exception:  # eine kaputte Prüfung darf die anderen nicht aufhalten
                 log.exception("Beobachter %s fehlgeschlagen", w.kind)
                 continue
@@ -137,6 +148,19 @@ class WatchService:
         if changed:
             self._save()
         return [w for w, _ in fired]
+
+    async def _price(self, w: Watch) -> str | None:
+        if self.fetch is None or (w.checked and self.clock() - w.checked < self.price_every_s):
+            return None
+        w.checked = self.clock()
+        price = extract_price(await self.fetch(w.value))
+        if price is None:
+            return None
+        w.price = price
+        self._save()
+        if price <= w.limit:
+            return f"Der Preis ist gefallen: jetzt {euro(price)}, Ihre Grenze war {euro(w.limit)}. {w.value}"
+        return None
 
     def _evaluate(self, w: Watch) -> str | None:
         if w.kind == "battery":
@@ -165,6 +189,30 @@ class WatchService:
             await asyncio.sleep(interval)
 
 
+def euro(value: float) -> str:
+    return f"{value:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+_PRICE_FIELDS = [
+    r'"price"\s*:\s*"?(\d+(?:[.,]\d{1,2})?)"?',
+    r'itemprop=["\']price["\'][^>]*content=["\'](\d+(?:[.,]\d{1,2})?)',
+    r'property=["\'](?:product|og):price:amount["\'][^>]*content=["\'](\d+(?:[.,]\d{1,2})?)',
+    r'(\d{1,3}(?:\.\d{3})*,\d{2})\s*(?:€|&euro;|EUR)',
+    r'(?:€|&euro;|EUR)\s*(\d{1,3}(?:\.\d{3})*,\d{2})',
+]
+
+
+def extract_price(page: str) -> float | None:
+    """Preis aus einer Produktseite: strukturierte Angaben zuerst (JSON-LD, Meta), sonst der erste Euro-Betrag."""
+    for pattern in _PRICE_FIELDS:
+        if m := re.search(pattern, page or "", re.I):
+            raw = m.group(1)
+            value = float(raw.replace(".", "").replace(",", ".")) if "," in raw else float(raw)
+            if 0 < value < 1_000_000:
+                return value
+    return None
+
+
 def register_watch_capabilities(registry: ToolRegistry, service: WatchService) -> None:
     async def add(args: dict[str, Any], ctx: InvocationContext) -> Any:
         kind, value = args["kind"], str(args.get("value") or "").strip()
@@ -173,7 +221,12 @@ def register_watch_capabilities(registry: ToolRegistry, service: WatchService) -
                 raise JarvisError("JRV-VAL-002", "Prozentwert fehlt", user_message="Bei wie viel Prozent soll ich Bescheid sagen?")
         elif kind == "process" and not value:
             raise JarvisError("JRV-VAL-002", "Programm fehlt", user_message="Auf welches Programm soll ich warten?")
-        watch = service.add(kind, ctx.actor, value)
+        elif kind == "price" and (not re.match(r"^(?:https?://|www\.)|^[\w-]+\.[a-z]{2,}/", value) or not args.get("limit")):
+            raise JarvisError("JRV-VAL-002", "Link oder Preisgrenze fehlt",
+                              user_message="Für die Preisbeobachtung brauche ich den Link zum Produkt und die Preisgrenze.")
+        if kind == "price" and not value.startswith("http"):
+            value = "https://" + value
+        watch = service.add(kind, ctx.actor, value, float(args.get("limit") or 0))
         return {"id": watch.id, "describe": watch.describe()}
 
     async def listing(args: dict[str, Any], ctx: InvocationContext) -> Any:
@@ -185,9 +238,11 @@ def register_watch_capabilities(registry: ToolRegistry, service: WatchService) -
     registry.register(Capability(
         name="automation.watch", domain="automation", risk_class="R0", side_effects="reversible",
         description="Sagt einmalig Bescheid, wenn der Akku unter einen Prozentwert fällt (kind battery, value Prozent), "
-                    "ein laufendes Programm fertig ist (process, value Programmname) oder ein Download fertig ist (download).",
+                    "ein laufendes Programm fertig ist (process, value Programmname), ein Download fertig ist (download) "
+                    "oder der Preis auf einer Produktseite unter eine Grenze fällt (price, value Link, limit Euro).",
         input_schema={"type": "object", "additionalProperties": False, "required": ["kind"], "properties": {
-            "kind": {"enum": ["battery", "process", "download"]}, "value": {"type": "string", "maxLength": 60}}},
+            "kind": {"enum": ["battery", "process", "download", "price"]}, "value": {"type": "string", "maxLength": 1000},
+            "limit": {"type": "number", "exclusiveMinimum": 0}}},
         handler=add))
     registry.register(Capability(
         name="automation.watch_list", domain="automation", risk_class="R0", description="Nennt die laufenden Beobachter.",

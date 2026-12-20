@@ -146,6 +146,24 @@ def register_info_capabilities(registry: ToolRegistry, config: InfoConfig | None
                 return hit["latitude"], hit["longitude"], label
         return None
 
+    async def route(args: dict[str, Any], ctx: InvocationContext) -> Any:
+        """Fahrzeit und Strecke mit dem Auto (OpenStreetMap/OSRM) – ohne Live-Verkehr."""
+        origin = (args.get("origin") or config.home_location or "").strip()
+        target = args["destination"].strip()
+        if not origin:
+            return {"error": "Von wo aus fahren Sie? Sagen Sie zum Beispiel „von Memmingen nach München“ – oder nennen "
+                             "Sie mir Ihren Wohnort („Ich wohne in …“). Frage den Nutzer nach dem Startort"}
+        start, end = await geocode(origin), await geocode(target)
+        if start is None or end is None:
+            return {"error": f"Ort „{target if end is None else origin}“ nicht gefunden."}
+        data = await fetch.get(f"https://router.project-osrm.org/route/v1/driving/{start[1]},{start[0]};{end[1]},{end[0]}",
+                               {"overview": "false"})
+        routes = data.get("routes") or []
+        if not routes:
+            return {"error": "Keine Strecke gefunden."}
+        return {"origin": start[2], "destination": end[2], "km": round(routes[0]["distance"] / 1000),
+                "minutes": round(routes[0]["duration"] / 60), "traffic": False}
+
     async def weather(args: dict[str, Any], ctx: InvocationContext) -> Any:
         place = (args.get("location") or config.home_location or "").strip()
         if not place:
@@ -250,6 +268,15 @@ def register_info_capabilities(registry: ToolRegistry, config: InfoConfig | None
             "source": "Wikipedia",
         }
 
+    registry.register(Capability(
+        name="info.route", domain="info", risk_class="R0", timeout_s=15.0,
+        description="Fahrzeit und Entfernung mit dem Auto zu einem Ort (ohne Live-Verkehr). origin optional, "
+                    "sonst der Wohnort.",
+        input_schema={"type": "object", "additionalProperties": False, "required": ["destination"], "properties": {
+            "destination": {"type": "string", "minLength": 2, "maxLength": 120},
+            "origin": {"type": "string", "maxLength": 120}}},
+        handler=route,
+    ))
     registry.register(Capability(
         name="info.weather", domain="info", risk_class="R0", timeout_s=20.0,
         description="Aktuelles Wetter und Vorhersage (bis 7 Tage) für einen Ort. Immer verwenden, wenn nach Wetter, "

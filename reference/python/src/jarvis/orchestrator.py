@@ -372,6 +372,7 @@ class Orchestrator:
         # Wen meint „an Mama“ bzw. „max punkt mustermann at gmx punkt de“? (Kontakte aus der Konfiguration)
         self.recipient_resolver = recipient_resolver or resolve_recipient
         self.protocols: Any = None  # protocols.ProtocolStore – „Protokoll Gute Nacht“
+        self._away: dict[str, datetime] = {}  # „Ich gehe jetzt“ – wann, für „Sie waren 2 Stunden weg“
         self.feedback: Any = None  # feedback.FeedbackStore – „Das war falsch“
         self.activity: Any = None  # activity.ActivityLog – zählt Erledigtes für den Tagesrückblick
         self.history: Any = None  # learning.History – jeder Wortwechsel, auch über Neustarts
@@ -550,6 +551,8 @@ class Orchestrator:
             if self.registry.get(match.capability) is None:
                 return TurnResult(text=self.style.unavailable(match.capability), route="fast_path")
             match = None  # Haus verbunden, aber ohne Raumzuordnung: das LLM klärt, welches Gerät gemeint ist
+        if match is not None and match.capability in ("assistant.leave", "assistant.return"):
+            return await self._leave_or_return(match.capability == "assistant.leave", req, situation)
         if match is not None and match.grammar == "pc_open_guess":
             # Unbekannter Name („Öffne Steam“): nur direkt starten, wenn der PC ein passendes Programm hat –
             # sonst ist womöglich gar kein Programm gemeint („Öffne die Einkaufsliste“), das klärt das LLM.
@@ -576,6 +579,12 @@ class Orchestrator:
                 ctx=PolicyContext(tainted=False, allowed_domains=None, mode=req.mode, now=situation.now),
             )
             result = self._fast_path_result(record, match.slots)
+            if match.grammar == "note_export" and record.status == "succeeded" and isinstance(record.result, dict):
+                notes = record.result.get("items") or []
+                result.text = self.style.notes_export(len(notes))
+                if notes:
+                    result.card = {"type": "download", "filename": f"JARVIS-Notizen-{situation.now:%Y-%m-%d}.txt",
+                                   "text": "\n".join(f"- {n}" for n in notes) + "\n"}
             cap = self.registry.get(match.capability)
             if cap is not None and cap.output_trust == "untrusted" and record.status == "succeeded":
                 session.tainted = True  # Schlagzeilen u. Ä. stehen jetzt im Verlauf: ab hier Aktionen >= R2 nur mit Bestätigung
@@ -1071,6 +1080,8 @@ class Orchestrator:
         arguments = dict(match.arguments)
         if match.capability in ("assistant.day_plan", "assistant.day_review", "info.weather") and situation.location:
             arguments.setdefault("location", situation.location)
+        if match.capability == "info.route" and situation.location:
+            arguments.setdefault("origin", situation.location)
         return arguments
 
     async def _mail(self, req: TurnRequest, session: Session, situation: Situation,
@@ -1105,6 +1116,28 @@ class Orchestrator:
         )
         result = self._fast_path_result(record, {"to": draft.address or draft.to})
         result.card = draft.card("done" if record.status in ("succeeded", "pending_confirmation") else "failed")
+        return result
+
+    async def _leave_or_return(self, leaving: bool, req: TurnRequest, situation: Situation) -> TurnResult:
+        """„Ich gehe jetzt“: Radio, Lichter aus, PC sperren. „Ich bin wieder da“: Begrüßung, Abwesenheit, was ansteht."""
+        from types import SimpleNamespace
+
+        from .protocols import Protocol
+
+        actor = req.principal.actor
+        if leaving:
+            self._away[actor] = situation.now
+            found = SimpleNamespace(protocol=Protocol("weg", "Ich gehe", [], ["Radio aus", "Alle Lichter aus", "Sperr den PC"]))
+        else:
+            found = SimpleNamespace(protocol=Protocol("zurueck", "Willkommen zurück", [], ["Was steht heute an?"]))
+        result = await self._run_protocol(found, req, situation)
+        done = [s["text"] for s in (result.card or {}).get("steps", []) if s.get("status") == "succeeded"]
+        if leaving:
+            result.text = self.style.leave_text(done)
+        else:
+            since = self._away.pop(actor, None)
+            minutes = int((situation.now - since).total_seconds() // 60) if since else None
+            result.text = self.style.return_text(minutes, done)
         return result
 
     def _user_id(self, req: TurnRequest) -> str | None:

@@ -15,7 +15,8 @@ SENSITIVE_PATTERNS = [
 COMPLEX_PATTERNS = [
     r"\brecherchier", r"\bvergleich", r"\bplane\b", r"\bplanung", r"\banalysier", r"\bzusammenfass",
     r"\bschreib(e)?\b.*\b(mail|brief|text|code|skript)", r"\bcode\b", r"\bskript", r"\bprogrammier",
-    r"\bfehler(analyse)?\b", r"\bwarum\b", r"\berklär",
+    r"\bfehler(analyse)?\b", r"\bwarum\b", r"\berklär", r"\bplan\b", r"wie funktionier", r"\bunterschied", r"\bstrategie",
+    r"\bkonzept", r"\bentwirf", r"\bformulier",
 ]
 
 

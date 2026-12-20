@@ -13,12 +13,14 @@ from typing import Any
 from .errors import JarvisError
 from .tools import Capability, InvocationContext, ToolRegistry
 
-NAMES = {"einkauf": "Einkaufsliste", "todo": "To-do-Liste"}
+NAMES = {"einkauf": "Einkaufsliste", "todo": "To-do-Liste", "notizen": "Notizliste"}
 MAX_ITEMS = 60
 
 
 def list_key(spoken: str | None) -> str:
     text = (spoken or "").lower()
+    if re.search(r"notiz", text):
+        return "notizen"
     return "todo" if re.search(r"todo|to-do|aufgabe", text) else "einkauf"
 
 
@@ -100,12 +102,12 @@ def register_list_capabilities(registry: ToolRegistry, store: ListStore) -> None
         key = list_key(args.get("list"))
         return {**view(key), "cleared": store.clear(key)}
 
-    lst = {"list": {"enum": ["einkauf", "todo"]}}
+    lst = {"list": {"enum": ["einkauf", "todo", "notizen"]}}
     schema = lambda extra, req: {"type": "object", "additionalProperties": False, "required": req,  # noqa: E731
                                  "properties": {**lst, **extra}}
     for name, handler, desc, extra, req in [
-        ("lists.add", add, "Setzt Einträge auf die Einkaufsliste (einkauf) oder To-do-Liste (todo).",
-         {"items": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "string", "maxLength": 60}}}, ["items"]),
+        ("lists.add", add, "Setzt Einträge auf die Einkaufsliste (einkauf), To-do-Liste (todo) oder Notizen (notizen).",
+         {"items": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "string", "maxLength": 240}}}, ["items"]),
         ("lists.remove", remove, "Streicht einen Eintrag von einer Liste.", {"item": {"type": "string", "maxLength": 60}}, ["item"]),
         ("lists.show", show, "Zeigt eine Liste.", {}, []),
         ("lists.clear", clear, "Leert eine Liste.", {}, []),

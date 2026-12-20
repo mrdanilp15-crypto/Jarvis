@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 2.22.0
+- Musik nach Wunsch: „Spiel Musik von Queen“, „Spiel das Lied …“, „Spiel was Ruhiges“, „Spiel Weihnachtslieder“ öffnen passende Musik auf YouTube (Sender bleiben Radio).
+- Kommen und Gehen: „Ich gehe jetzt“ schaltet Radio und Lichter aus und sperrt den PC; „Ich bin wieder da“ begrüßt mit Abwesenheitsdauer und dem, was heute ansteht.
+- Fahrzeit: „Wie lange brauche ich nach München?“ / „Von Ulm nach Berlin“ – Entfernung und Fahrzeit über OpenStreetMap (OSRM), ohne Live-Verkehr.
+- Großes Modell für schwierige Fragen: im Zahnrad unter KI-Modell „Für schwierige Fragen“ – Pläne, Erklärungen und Texte gehen dann an das größere lokale Modell.
+- Morgenroutine: Nach dem Wecker („Aufstehen“) spricht JARVIS das Morgenbriefing und startet danach Musik (abschalten: Protokoll löschen oder JARVIS_MORNING=0).
+- Notizen: „Notiere: …“, „Was habe ich mir notiert?“, „Speichere meine Notizen“ (Datei im Download-Ordner), „Lösche meine Notizen“.
+- Preis-Beobachter: „Sag Bescheid, wenn der Preis von <Link> unter 50 Euro fällt“ – JARVIS prüft die Seite alle 3 Stunden.
+
 ## 2.21.0
 - Sofortantworten ohne Sprachmodell: „Wie viele Tage bis Weihnachten/Ostern/zum 15.3.?“, „Welche Woche haben wir?“, Münze, Würfel, Zufallszahl, Weltuhr („Wie spät ist es in New York?“) und Witze.
 - „Mach den PC leiser/lauter“ wird erkannt.

@@ -635,6 +635,27 @@ def _lists(simple: str) -> FastPathMatch | None:
     return None
 
 
+NOTE_ADD = re.compile(r"^(?:notier(?:e)?(?! dir\b)|notiz|neue notiz|schreib(?:e)? (?:mir |dir )?auf|halt(?:e)? fest)[:,]?\s+(?:dass\s+)?(?P<text>.{2,240})$")
+NOTE_SHOW = re.compile(r"^(?:was (?:habe|hab) ich (?:mir )?notiert|(?:zeig|zeige|lies|lese)(?: mir)? (?:meine |die )?notizen(?: vor)?|"
+                       r"welche notizen (?:habe|hab) ich|meine notizen)$")
+NOTE_EXPORT = re.compile(r"^(?:speicher|speichere|exportier|exportiere|sichere|lade)(?: mir)? (?:meine |die )?notizen"
+                         r"(?: als datei| auf (?:dem|den) (?:desktop|pc|rechner)| herunter| runter)?$")
+NOTE_CLEAR = re.compile(r"^(?:lösch|lösche|leere)(?: alle)? (?:meine |die )?notizen$")
+
+
+def _notes(simple: str, raw: str) -> FastPathMatch | None:
+    if m := NOTE_ADD.match(raw.lower().strip(" .!")):
+        text = raw.strip(" .!")[-len(m["text"]):].strip()
+        return FastPathMatch("lists.add", {"list": "notizen", "items": [text[:1].upper() + text[1:]]}, 0.94, "note_add")
+    if NOTE_SHOW.match(simple):
+        return FastPathMatch("lists.show", {"list": "notizen"}, 0.95, "note_show")
+    if NOTE_EXPORT.match(simple):
+        return FastPathMatch("lists.show", {"list": "notizen"}, 0.95, "note_export")
+    if NOTE_CLEAR.match(simple):
+        return FastPathMatch("lists.clear", {"list": "notizen"}, 0.93, "list_clear")
+    return None
+
+
 def _list_key(spoken: str | None) -> str:
     return "todo" if re.search(r"todo|to-do|aufgabe", spoken or "") else "einkauf"
 
@@ -697,6 +718,58 @@ def _dims(raw: str) -> FastPathMatch | None:
         if m["bottom"]:
             args["bottom"] = _num(m["bottom"])
     return FastPathMatch("info.calc", args, 0.94, "calc")
+
+
+MUSIC_BY = re.compile(r"^(?:spiel|spiele|hör|höre|mach|leg)(?: mir| uns| mal| bitte)* (?:(?:musik|lieder|songs|ein lied|einen song|was|etwas|das album|alben) "
+                      r"(?:von|vom|der|den) |(?:das lied|den song|den titel) )(?P<q>[\wäöüß' &.-]{2,60}?)(?: (?:an|ab|auf youtube|bei youtube))?$")
+MUSIC_ON = re.compile(r"^(?:spiel|spiele|such|suche)(?: mir)? (?P<q>[\wäöüß' &.-]{2,60}?) (?:auf|bei|in) (?:youtube|youtube music)$")
+MUSIC_MOOD = re.compile(r"^(?:spiel|spiele|mach|leg)(?: mir| uns| mal| bitte)* (?:(?:was|etwas|musik|lieder|songs) )?"
+                        r"(?P<q>ruhiges?|entspannte?s?|chillige?s?|fröhliche?s?|gute laune|zum entspannen|zum einschlafen|"
+                        r"zum arbeiten|zum lernen|zum kochen|rockiges?|rock|klassik|klassische?s?|jazz|weihnachtliche?s?|"
+                        r"weihnachtslieder|partymusik|party|lo-?fi|80er|90er|2000er|schlager|hip ?hop|rap|techno|elektro)(?: musik)?(?: an| ab)?$")
+_MOODS = {"ruhig": "ruhige Musik", "entspann": "entspannte Musik", "chill": "Chill Musik", "fröhlich": "gute Laune Musik",
+          "gute laune": "gute Laune Musik", "einschlafen": "Musik zum Einschlafen", "arbeiten": "Musik zum Arbeiten",
+          "lernen": "Lo-Fi zum Lernen", "kochen": "Musik zum Kochen", "rock": "Rock Klassiker", "klassi": "klassische Musik",
+          "weihnacht": "Weihnachtslieder", "party": "Party Hits"}
+LEAVE = re.compile(r"^(?:so,? |ok,? |also,? )?(?:ich (?:gehe|geh|bin|mach mich)(?: dann| jetzt)*(?: mal)? (?:weg|los|raus|außer haus|aus dem haus|auf den weg)|"
+                   r"ich gehe jetzt|ich geh jetzt|bin (?:dann )?(?:mal )?weg|ich bin dann mal weg|ich verlasse (?:jetzt )?das haus)$")
+RETURN = re.compile(r"^(?:hallo,? |hi,? )?(?:ich bin (?:wieder )?(?:da|zurück|zuhause|zu hause|daheim)|bin wieder da|bin zurück|"
+                    r"wieder da|da bin ich wieder|ich bin heim(?:gekommen)?)$")
+ROUTE_FROM = re.compile(r"^(?:und )?von (?P<origin>[a-zäöüß][\wäöüß .-]+?) nach (?P<dest>[a-zäöüß][\wäöüß .-]{1,60}?)(?: mit dem auto)?$")
+ROUTE = re.compile(r"^(?:wie (?:lange|lang) (?:brauche|brauch|fahre|fahr) ich|wie (?:lange|lang) (?:dauert es|fährt man|braucht man)|"
+                   r"wie weit ist es|wie weit (?:ist|sind)|wie viele kilometer sind es|wie (?:komme|komm) ich)"
+                   r"(?: mit dem auto)?(?: von (?P<origin>[\wäöüß .-]+?))? (?:nach|bis nach|bis|zu|zum|zur) (?P<dest>[\wäöüß .-]{2,60}?)(?: mit dem auto)?$")
+PRICE_WATCH = re.compile(r"^(?:sag|sage|gib|meld|melde)\w* (?:mir )?(?:bescheid|laut),? (?:sobald|wenn|falls) (?:der preis (?:von|für|bei) )?"
+                         r"(?P<what>.+?) (?:unter|weniger als|günstiger als|billiger als|bei) (?P<limit>\d+(?:[.,]\d+)?) ?(?:€|euro|eur)?"
+                         r"(?: (?:fällt|kostet|ist|liegt|sinkt|gibt))?$")
+
+
+def _music_and_more(simple: str, raw: str) -> FastPathMatch | None:
+    low = raw.lower().strip(" .!?")
+    if m := PRICE_WATCH.match(low):
+        url = re.search(r"(https?://\S+|www\.\S+|[\w-]+\.(?:de|com|net|org|eu|at|ch)/\S*)", raw)
+        if url:
+            limit = float(m["limit"].replace(".", "").replace(",", ".")) if "," in m["limit"] else float(m["limit"])
+            return FastPathMatch("automation.watch", {"kind": "price", "value": url.group(1).rstrip(".,"), "limit": limit},
+                                 0.93, "watch")
+    if LEAVE.match(simple):
+        return FastPathMatch("assistant.leave", {}, 0.93, "leave")
+    if RETURN.match(simple):
+        return FastPathMatch("assistant.return", {}, 0.93, "return")
+    if (m := ROUTE.match(simple)) or (m := ROUTE_FROM.match(simple)):
+        args = {"destination": m["dest"].strip()}
+        if m["origin"]:
+            args["origin"] = m["origin"].strip()
+        return FastPathMatch("info.route", args, 0.92, "route")
+    if m := MUSIC_MOOD.match(simple):
+        q = next((v for k, v in _MOODS.items() if k in m["q"]), m["q"] + " Musik")
+        return FastPathMatch("pc.open_link", {"query": f"{q} Playlist", "site": "youtube"}, 0.92, "music_search")
+    spoken = re.sub(r"\s+", " ", raw.strip(" .!?"))
+    for pattern in (MUSIC_BY, MUSIC_ON):
+        if m := pattern.match(spoken.lower()):  # Schreibweise wie gesagt („Lofi Musik“, „Queen“)
+            return FastPathMatch("pc.open_link", {"query": spoken[m.start("q"):m.end("q")].strip(), "site": "youtube"},
+                                 0.92, "music_search")
+    return None
 
 
 def _media(simple: str) -> FastPathMatch | None:
@@ -1104,7 +1177,7 @@ class FastPath:
                 return FastPathMatch("home.set_light", {"on": on}, 0.9, "light_unavailable")
         simple = normalize_utterance(text)
         raw = re.sub(r"\s+", " ", _PREFIX.sub("", text.strip())).strip()
-        if found := _watch(simple) or _dims(raw) or _extras(simple, raw):
+        if found := _music_and_more(simple, raw) or _notes(simple, raw) or _watch(simple) or _dims(raw) or _extras(simple, raw):
             return found
         for pattern in ANNOUNCE:
             if (m := pattern.match(raw)) and len(m["text"].split()) >= 2:

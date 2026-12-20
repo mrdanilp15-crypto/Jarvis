@@ -287,7 +287,7 @@ def register_pc_capabilities(registry: ToolRegistry, hub: AgentHub, *,
         query = scoped(args["query"], args.get("site"))
         first = None
         name = re.sub(r"[^a-z0-9äöüß]", "", args["query"].lower())
-        brand = len(args["query"].split()) <= 2 and len(name) >= 3  # „Hegeprint“: ein Name, keine Suchanfrage
+        brand = not args.get("site") and len(args["query"].split()) <= 2 and len(name) >= 3  # „Hegeprint“: ein Name, keine Suchanfrage
         if web is not None:
             try:
                 results = await web.search(query, limit=6)

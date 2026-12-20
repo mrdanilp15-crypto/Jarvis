@@ -76,6 +76,8 @@ class Container:
         classification = self.classifier.classify(req.text)
         decision = self.router.decide(classification, user_override=self.router.override)
         provider = self.router.provider_for(decision)
+        if self.llm_settings is not None:  # schwierige Frage: großes lokales Modell, falls gewählt
+            provider = self.llm_settings.provider_for(provider, classification.complexity)
         effort = "high" if classification.complexity == "complex" else "medium"
         situation = self.situation(req.principal, channel)
         if location:
@@ -186,6 +188,8 @@ class LLMSettingsIn(BaseModel):
     local_model: str | None = Field(default=None, max_length=120, examples=["qwen2.5:7b-instruct"])
     claude_model: str | None = Field(default=None, max_length=60, examples=["claude-opus-5-5"])
     mode: Literal["auto", "cloud", "local"] | None = None
+    big_model: str | None = Field(default=None, max_length=120, examples=["qwen2.5:14b-instruct"],
+                                  description="Größeres lokales Modell für schwierige Fragen; leer/„none“ schaltet es ab.")
 
 
 class ModelPullIn(BaseModel):
@@ -285,6 +289,8 @@ def create_app(container: Container) -> FastAPI:
             await settings.set_claude_model(body.claude_model)
         if body.local_model:
             await settings.use_local(body.local_model)
+        if body.big_model is not None:
+            await settings.set_big_model(body.big_model)
         return await settings.snapshot()
 
     @app.post("/v1/settings/llm/pull", status_code=202, tags=["Einstellungen"])
