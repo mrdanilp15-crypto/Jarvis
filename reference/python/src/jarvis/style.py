@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.19.2"
+STYLE_VERSION = "2.19.3"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -672,6 +672,16 @@ class PlainStyle:
                 return f"{dims} sind {num_de(r['area_m2'], 3)} Quadratmeter."
             return f"{dims} sind {num_de(value, 2)} Kubikmeter, also rund {num_de(round(r['liters']))} Liter."
         return f"Das macht {num_de(value, 4)}."
+
+    def skip_howto(self) -> str:
+        return ("Ein Schuttcontainer ist schräg: oben länger als am Boden, Sir. Man rechnet mit der mittleren Länge – "
+                "(Länge oben + Länge unten) ÷ 2 × Breite × Höhe. Nennen Sie mir die Maße, etwa: "
+                "Schuttcontainer 3940 x 1750 x 1730, Boden 3000.")
+
+    def recalculated(self, correct: str) -> str:
+        note = "Mein Sprachmodell hat sich verrechnet, Sir."
+        return f"{note} Richtig ist: {correct} Ist es ein schräger Schuttcontainer, nennen Sie mir noch die Länge am Boden." \
+            if correct else note
 
     def fact_noted(self, fact: str) -> str:
         """„Ich wohne in Memmingen“ -> „Notiert, Sir: Sie wohnen in Memmingen.“"""

@@ -39,3 +39,35 @@ def test_filler_questions_removed():
     assert strip_filler("Ein Container fasst 10 m³. Haben Sie noch weitere Fragen?") == "Ein Container fasst 10 m³."
     assert strip_filler("Gut. Möchten Sie mehr darüber erfahren? Kann ich Ihnen sonst noch helfen?") == "Gut."
     assert strip_filler("Haben Sie noch Fragen?") == "Haben Sie noch Fragen?"
+
+
+def test_filler_follow_up_questions_from_screenshot():
+    text = ("Das Volumen ist 16 Kubikmeter. Haben Sie spezifische Maße für den schrägen Container? "
+            "Oder möchten Sie dennoch diese Näherung verwenden?")
+    assert strip_filler(text) == "Das Volumen ist 16 Kubikmeter."
+
+
+def test_wrong_volume_detected_but_right_one_passes():
+    from jarvis.orchestrator import wrong_volume
+    bad = "Für Ihren Fall mit 3940 mm x 1750 mm x 1730 mm ergibt das 12.747.8 Kubikzentimeter oder 12.747,8 Kubikmeter."
+    assert wrong_volume(bad) == ([3940.0, 1750.0, 1730.0], "mm")
+    assert wrong_volume("4000 mm × 2000 mm × 2000 mm = 16.000.000.000 Kubikmillimeter oder 16 Kubikmeter.") is None
+
+
+
+
+def test_dims_carried_into_skip_followup():
+    import asyncio as aio
+
+    from jarvis.orchestrator import Session
+    from jarvis.style import JarvisStyle
+    orch = type("O", (), {"style": JarvisStyle()})()
+    from jarvis.orchestrator import Orchestrator
+    session = Session("s")
+    follow = Orchestrator._dims_followup
+    assert follow(orch, None, "Ich habe einen Container 3940 x 1750 x 1730", session) is None
+    match = follow(orch, None, "Aber es ist ein Schuttcontainer, er ist schräg. Boden 3000", session)
+    assert match.arguments == {"mode": "volume", "dims": [3940.0, 1750.0, 1730.0], "unit": "mm", "shape": "skip", "bottom": 3000.0}
+    assert "mittleren Länge" in follow(orch, None, "Wie berechne ich das Volumen eines Schuttcontainers?", Session("t"))
+    assert follow(orch, None, "Wie starte ich einen Docker Container?", Session("u")) is None
+    del aio

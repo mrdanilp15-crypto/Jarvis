@@ -99,6 +99,26 @@ async def fetch_rate(source: str, target: str, *, client: Any = None) -> tuple[f
             await http.aclose()
 
 
+def volume(args: dict[str, Any]) -> dict[str, Any]:
+    """Fläche/Rauminhalt aus Maßen – Quader oder schräger Schuttcontainer (mittlere Länge)."""
+    mode = "volume"
+    factor = {"mm": 0.001, "cm": 0.01, "m": 1.0}[args.get("unit", "mm")]
+    dims = [float(d) * factor for d in args["dims"]]
+    if len(dims) == 2:
+        return {"mode": mode, "area_m2": dims[0] * dims[1], "dims": args["dims"], "unit": args.get("unit", "mm")}
+    base = {"mode": mode, "dims": args["dims"], "unit": args.get("unit", "mm")}
+    if args.get("shape") == "skip":  # Schuttcontainer: oben lang, unten kurz → mittlere Länge
+        if not args.get("bottom"):
+            return {**base, "shape": "skip", "needs_bottom": True, "box": dims[0] * dims[1] * dims[2]}
+        bottom = float(args["bottom"]) * factor
+        cubic = (dims[0] + bottom) / 2 * dims[1] * dims[2]
+        return {**base, "shape": "skip", "bottom": args["bottom"], "value": cubic, "liters": cubic * 1000}
+    cubic = dims[0] * dims[1] * dims[2]
+    return {**base, "value": cubic, "liters": cubic * 1000}
+
+
+
+
 def register_calc_capabilities(registry: ToolRegistry, *, client: Any = None) -> None:
     async def calc(args: dict[str, Any], ctx: InvocationContext) -> Any:
         mode = args["mode"]
@@ -112,19 +132,7 @@ def register_calc_capabilities(registry: ToolRegistry, *, client: Any = None) ->
                 raise JarvisError("JRV-VAL-002", "Rechnung unverständlich",
                                   user_message="Diese Rechnung verstehe ich nicht – oder sie geht nicht auf.") from None
         if mode == "volume":
-            factor = {"mm": 0.001, "cm": 0.01, "m": 1.0}[args.get("unit", "mm")]
-            dims = [float(d) * factor for d in args["dims"]]
-            if len(dims) == 2:
-                return {"mode": mode, "area_m2": dims[0] * dims[1], "dims": args["dims"], "unit": args.get("unit", "mm")}
-            base = {"mode": mode, "dims": args["dims"], "unit": args.get("unit", "mm")}
-            if args.get("shape") == "skip":  # Schuttcontainer: oben lang, unten kurz → mittlere Länge
-                if not args.get("bottom"):
-                    return {**base, "shape": "skip", "needs_bottom": True, "box": dims[0] * dims[1] * dims[2]}
-                bottom = float(args["bottom"]) * factor
-                cubic = (dims[0] + bottom) / 2 * dims[1] * dims[2]
-                return {**base, "shape": "skip", "bottom": args["bottom"], "value": cubic, "liters": cubic * 1000}
-            cubic = dims[0] * dims[1] * dims[2]
-            return {**base, "value": cubic, "liters": cubic * 1000}
+            return volume(args)
         if mode == "convert":
             return {"mode": mode, "value": convert_unit(args["amount"], args["from"], args["to"]), **{k: args[k] for k in ("amount", "from", "to")}}
         source = CURRENCIES.get(args["from"].lower(), args["from"].upper())

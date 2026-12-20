@@ -163,3 +163,16 @@ def test_invented_actions_are_retracted(orchestrator, situation, reply, claimed)
     assert result.retracted is claimed
     if claimed:
         assert "nichts mit mir verbunden" in result.text
+
+
+def test_wrong_model_math_is_replaced(orchestrator, situation):
+    from jarvis.calc import register_calc_capabilities
+    if orchestrator.registry.get("info.calc") is None:
+        register_calc_capabilities(orchestrator.registry)
+    reply = "Für 3940 mm x 1750 mm x 1730 mm ergibt das 12.747,8 Kubikmeter. Haben Sie weitere Maße?"
+    result = asyncio.run(orchestrator.handle_turn(TurnRequest("Was passt da rein?", "c9", ALEX),
+                                                  provider=ScriptedProvider([say(reply)]), situation=situation))
+    assert result.retracted and "verrechnet" in result.text and "11,93 Kubikmeter" in result.text
+    follow = asyncio.run(orchestrator.handle_turn(TurnRequest("Es ist ein Schuttcontainer, Boden 3000", "c9", ALEX),
+                                                  provider=ScriptedProvider([]), situation=situation))
+    assert round(follow.actions[0].result["value"], 2) == 10.51

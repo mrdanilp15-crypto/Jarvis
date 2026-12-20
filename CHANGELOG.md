@@ -1,5 +1,11 @@
 # Änderungsprotokoll
 
+## 2.19.3
+- Rechnet das Sprachmodell ein Volumen falsch vor, ersetzt JARVIS die Antwort durch das exakte Ergebnis.
+- Maße bleiben im Gespräch: „Es ist ein Schuttcontainer, Boden 3000“ rechnet mit den zuvor genannten Maßen.
+- „Wie berechne ich das Volumen eines Schuttcontainers?“ erklärt die Formel fest, ohne Modell.
+- Weitere Schluss-Rückfragen („Haben Sie spezifische Maße …?“, „Oder möchten Sie …?“) werden entfernt.
+
 ## 2.19.2
 - Maße und Volumen werden exakt gerechnet statt vom Sprachmodell geraten („3940 x 1750 x 1730“ → 11,93 m³).
 - Schuttcontainer/Absetzmulden mit Bodenlänge: mittlere Länge × Breite × Höhe („… Boden 3000“ → 10,51 m³); ohne Bodenlänge fragt JARVIS nach.

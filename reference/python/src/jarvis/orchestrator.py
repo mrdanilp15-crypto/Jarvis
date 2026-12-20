@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
+from .calc import volume
 from .context import ContextBuilder, Situation
 from .errors import JarvisError
 from .events import CloudEvent, EventBus, new_id
@@ -163,11 +164,40 @@ _URL = re.compile(r"https?://[^\s)\]>\"'<]+")
 
 
 FILLER = re.compile(
-    r"(?:^|(?<=[.!?]))\s*(?:(?:haben|hätten) sie (?:noch )?(?:weitere |andere |sonstige )?(?:fragen|anfragen|wünsche|bedürfnisse|anliegen)[^.!?]*|"
+    r"(?:^|(?<=[.!?]))\s*(?:(?:haben|hätten) sie [^.!?]*|(?:oder )?(?:möchten|wollen|würden) sie [^.!?]*|"
     r"(?:kann|darf) ich (?:ihnen )?(?:sonst |noch |weiter )+[^.!?]*|"
     r"(?:möchten|wollen|würden) sie (?:gern |gerne )?(?:noch )?mehr (?:darüber |dazu |über [^.!?]*)?(?:erfahren|wissen)[^.!?]*|"
     r"gibt es (?:sonst )?noch (?:etwas|was)[^.!?]*|lassen sie (?:es )?mich wissen[^.!?]*|"
     r"wenn sie (?:noch )?(?:weitere )?fragen haben[^.!?]*)[.!?]\s*$", re.I)
+
+
+_U = r"(?:mm|cm|m)"
+DIMS_IN_TEXT = re.compile(rf"(\d+(?:[.,]\d+)?)\s*{_U}?\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*{_U}?\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(?P<u>{_U})?\b", re.I)
+SKIP_WORDS = re.compile(r"schutt|absetz|mulde|schräg|abgeschrägt|trapez")
+BOTTOM = re.compile(r"(?:boden|unten|bodenlänge|am boden)\D{0,12}(?P<n>\d+(?:[.,]\d+)?)")
+HOWTO = re.compile(r"\b(?:wie|berechne|rechne|volumen|inhalt|passt|fasst|groß)\b")
+_NUMBER = re.compile(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?")
+
+
+def wrong_volume(text: str) -> tuple[list[float], str] | None:
+    """Rechnet das Modell „a × b × c = …“ vor, prüfen wir nach: steht das richtige Ergebnis nirgends, ist es falsch."""
+    found = DIMS_IN_TEXT.search(text)
+    if not found or not re.search(r"kubik|m³|m3|liter", text, re.I):
+        return None
+    values = [float(v.replace(",", ".")) for v in found.groups()[:3]]
+    unit = found["u"] or ("m" if all(v < 30 for v in values) else "mm")
+    factor = {"mm": 0.001, "cm": 0.01, "m": 1.0}[unit.lower()]
+    cubic = values[0] * values[1] * values[2] * factor ** 3
+    right = {cubic, cubic * 1000, cubic * 1e6, cubic * 1e9}
+    numbers = []
+    for n in _NUMBER.findall(text[found.end():]):
+        try:
+            numbers.append(float(n.replace(".", "").replace(",", ".")) if "," in n or n.count(".") > 1 or re.fullmatch(r"\d{1,3}(?:\.\d{3})+", n) else float(n))
+        except ValueError:
+            pass
+    if any(abs(n - r) <= 0.02 * r for n in numbers for r in right if r):
+        return None
+    return values, unit
 
 
 def strip_filler(text: str) -> str:
@@ -230,6 +260,7 @@ class Session:
     mail: MailDraft | None = None  # E-Mail im Entstehen: die nächsten Sätze sind Empfänger, Betreff, Text
     last_turn_at: datetime | None = None
     last_turn: tuple[str, str, str, list[str]] | None = None  # (Satz, Antwort, Weg, Werkzeuge) – für „Das war falsch“
+    dims: tuple[list[float], str] | None = None  # zuletzt genannte Maße („3940 x 1750 x 1730“) für Anschlusssätze
     last_domains: frozenset[str] = frozenset()  # Werkzeugbereiche der letzten Runde (für Anschlusssätze, toolgate.py)
 
 
@@ -461,6 +492,11 @@ class Orchestrator:
                                          now=situation.now) or match
         match = self._correct(match, intent, req.text, session, now)
         match = self._on_topic(match, req.text, session)
+        if intent is None and (help_text := self._dims_followup(match, req.text, session)):
+            if isinstance(help_text, FastPathMatch):
+                match = help_text
+            else:
+                return TurnResult(text=help_text, route="fast_path", awaiting_reply=True)
         if (match is None and intent is None and self.learned is not None and (hit := self.learned.match(req.text))
                 and self.registry.get(hit["capability"]) is not None):
             match = FastPathMatch(hit["capability"], dict(hit["arguments"]), 0.9, "learned")
@@ -623,6 +659,15 @@ class Orchestrator:
                 if claimed:
                     log.warning("Modellantwort mit erfundenem Werkzeugaufruf verworfen", extra={"correlation_id": req.correlation_id})
                     result.text, result.retracted = self.style.system_text(claimed), True
+                    session.transcript[-1] = AssistantTurn(text=result.text, tool_calls=[], provider="system")
+                    result.stop_reason = response.stop_reason
+                    return result
+                if not result.actions and (wrong := wrong_volume(result.text)):  # Modell hat sich verrechnet
+                    log.warning("Modellantwort mit falscher Rechnung ersetzt", extra={"correlation_id": req.correlation_id})
+                    session.dims = wrong
+                    calc = volume({"mode": "volume", "dims": wrong[0], "unit": wrong[1]})
+                    result.text = self.style.recalculated(self.style.calc_text(calc))
+                    result.retracted = True
                     session.transcript[-1] = AssistantTurn(text=result.text, tool_calls=[], provider="system")
                     result.stop_reason = response.stop_reason
                     return result
@@ -1033,6 +1078,28 @@ class Orchestrator:
         result = self._fast_path_result(record, {"to": draft.address or draft.to})
         result.card = draft.card("done" if record.status in ("succeeded", "pending_confirmation") else "failed")
         return result
+
+    def _dims_followup(self, match: FastPathMatch | None, text: str, session: Session) -> FastPathMatch | str | None:
+        """Maße bleiben im Gespräch: „Es ist ein Schuttcontainer, schräg“ / „Boden 3000“ rechnet mit den letzten Maßen."""
+        if match is not None and match.capability == "info.calc" and match.arguments.get("mode") == "volume":
+            session.dims = (list(match.arguments["dims"]), match.arguments.get("unit", "mm"))
+            return None
+        if match is not None:
+            return None
+        if found := DIMS_IN_TEXT.search(text):
+            values = [float(v.replace(",", ".")) for v in found.groups()[:3] if v]
+            session.dims = (values, (found["u"] or ("m" if all(v < 30 for v in values) else "mm")))
+        low = text.lower()
+        skip = bool(SKIP_WORDS.search(low))
+        bottom = BOTTOM.search(low)
+        if session.dims and len(session.dims[0]) == 3 and (skip or bottom):
+            args: dict[str, Any] = {"mode": "volume", "dims": session.dims[0], "unit": session.dims[1], "shape": "skip"}
+            if bottom:
+                args["bottom"] = float(bottom["n"].replace(".", "").replace(",", "."))
+            return FastPathMatch("info.calc", args, 0.9, "calc")
+        if skip and HOWTO.search(low):
+            return self.style.skip_howto()
+        return None
 
     def _other_request(self, req: TurnRequest, situation: Situation) -> bool:
         """Ist der Satz erkennbar ein eigener Befehl oder eine Frage – statt eines Empfängers?"""
