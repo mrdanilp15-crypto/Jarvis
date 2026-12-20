@@ -1,5 +1,15 @@
 # Änderungsprotokoll
 
+## Jarvis-Modul 2.19.1 – 2026-12-20
+
+### Behoben (aus dem Test-Chat)
+- **Erfundene Handlungen**: „Ich stelle den Rauchmelder aus“, „Ich werde ein Musikstück finden und starten lassen“,
+  „Ich kümmere mich um …“ ohne ausgeführtes Werkzeug werden zurückgezogen – ehrliche Antwort statt Märchen.
+- **Musikwünsche** ohne Sender starten das Radio: „… und Musik dazu“, „Ein Lied“, „Such ein Lied aus“, „Spiel mir
+  ein Lied“ (zuletzt gehörter bzw. Lieblingssender).
+- **Weniger Geplauder**: Smalltalk in ein bis zwei Sätzen, ohne ständige Rückfragen und Angebote; bruchstückhafte
+  Sätze (verhört) beantwortet das Modell mit „nicht verstanden“ statt sie zu deuten.
+
 ## Jarvis-Modul 2.19.0 – 2026-12-20
 
 ### Neu – JARVIS trainiert sich selbst

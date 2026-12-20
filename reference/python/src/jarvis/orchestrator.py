@@ -147,6 +147,13 @@ FAKE_CALL = re.compile(r"tool[- ]?aufruf|tool_call|function_call|\b(?:home|pc|me
 CLAIMS_PLAYING = re.compile(r"(?=.*\b(?:sender|radio|antenne|musik|bayern|song|lied)\b)(?=.*(?:\b(?:wird|wurde|ist) (?:jetzt |nun )?"
                             r"(?:gestartet|abgespielt|gespielt|eingeschaltet|aktiv)\b|\bläuft (?:jetzt|nun)\b|"
                             r"\bich (?:spiele|starte) (?:jetzt |nun )?(?:den |das |die )?\w))", re.I | re.S)
+# „Ich stelle den Rauchmelder aus“, „Ich werde ein Musikstück finden und starten“ – ohne dass ein Werkzeug lief
+ACTION_CLAIM = re.compile(
+    r"\bich (?:stelle|schalte|starte|öffne|spiele|drehe|stoppe|beende|aktiviere|deaktiviere|schließe|sperre|dimme|"
+    r"kümmere mich (?:um|darum)|sorge dafür|habe (?:\w+ ){0,4}(?:eingeschaltet|ausgeschaltet|gestartet|geöffnet|gestellt|"
+    r"abgespielt|aktiviert|ausgemacht|angemacht|geschlossen|gesperrt|eingerichtet))\b(?! (?:mir|vor|fest|sicher)\b)|"
+    r"\bich werde (?:\w+ ){0,7}(?:starten|einschalten|ausschalten|abspielen|öffnen|stellen|aktivieren|finden und|"
+    r"auswählen und|abspielen lassen|starten lassen)\b", re.I)
 MULTI_SPLIT = re.compile(r"\s*,?\s+(?:und dann|und danach|und außerdem|und auch|und|dann|danach)\s+|\s*;\s*", re.I)
 WRONG = re.compile(r"^(?:das (?:war|ist) (?:falsch|nicht richtig|quatsch|unsinn|nicht gut)|das stimmt nicht|"
                    r"melde (?:den|diesen) fehler|merk dir den fehler|fehler melden)$")
@@ -590,9 +597,14 @@ class Orchestrator:
             session.transcript.append(response.assistant_turn)
             if not response.tool_calls:
                 result.text = response.text
+                claimed = None
                 if not result.actions and (FAKE_CALL.search(result.text) or CLAIMS_PLAYING.search(result.text)):  # „(Tool-Aufruf: media.play_radio) … läuft jetzt“
+                    claimed = "fake_call"
+                elif not result.actions and ACTION_CLAIM.search(result.text):  # „Ich stelle den Rauchmelder aus“
+                    claimed = "fake_claim"
+                if claimed:
                     log.warning("Modellantwort mit erfundenem Werkzeugaufruf verworfen", extra={"correlation_id": req.correlation_id})
-                    result.text, result.retracted = self.style.system_text("fake_call"), True
+                    result.text, result.retracted = self.style.system_text(claimed), True
                     session.transcript[-1] = AssistantTurn(text=result.text, tool_calls=[], provider="system")
                     result.stop_reason = response.stop_reason
                     return result

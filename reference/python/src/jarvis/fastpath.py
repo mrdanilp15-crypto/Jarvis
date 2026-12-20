@@ -586,7 +586,10 @@ RADIO_STOP = re.compile(r"^(?:radio|musik|mucke) (?:aus|stopp|stoppen|beenden)$|
 MUSIC = re.compile(r"^(?:spiel|spiele|mach|starte|schalte?)(?: mal| doch| uns)* (?:(?:etwas|ein bisschen|ein wenig|ein paar) )?"
                    r"(?:musik|mucke|radio|meinen (?:lieblings)?sender|meinen lieblingsradiosender)(?: an| ein| ab)?$|"
                    r"^ich (?:hätte|möchte|will|würde) (?:gern |gerne )?(?:etwas |ein bisschen )?musik(?: hören)?(?: haben)?$|"
-                   r"^(?:musik|radio|mucke) (?:an|bitte|einschalten)$|^(?:mein lieblingssender|lieblingssender)$")
+                   r"^(?:musik|radio|mucke) (?:an|bitte|einschalten)$|^(?:mein lieblingssender|lieblingssender)$|"
+                   r"^(?:such|suche|wähl|wähle) (?:mir |du )?(?:ein(?:en)? |irgendein(?:en)? )?(?:lied|song|musik|sender)(?: aus)?$|"
+                   r"^(?:ok |okay |dann )?(?:ein|irgendein) (?:lied|song)(?: bitte)?$|^(?:spiel|spiele|mach) (?:mir )?(?:mal )?"
+                   r"(?:ein|irgendein|einen) (?:lied|song|sender)$|^.{0,60}\b(?:und|mit) (?:etwas |ein bisschen )?musik dazu$")
 RADIO_NEXT = re.compile(r"^(?:nächster|anderer|neuer) sender$|^(?:spiel |schalt(?:e)? (?:auf )?|mach )?(?:einen |den )?"
                         r"(?:nächsten|anderen) sender(?: bitte| an)?$|^(?:wechsel|wechsle|wechsele) (?:den )?sender$|^sender weiter$")
 RADIO_FAV_ADD = re.compile(r"^(?:merk|merke|speicher|speichere) (?:dir )?(?:diesen|den|deinen|den aktuellen) (?:sender|radiosender)"
@@ -663,7 +666,7 @@ def _calc(simple: str) -> FastPathMatch | None:
 def _media(simple: str) -> FastPathMatch | None:
     if RADIO_STOP.match(simple):
         return FastPathMatch("media.radio_stop", {}, 0.95, "radio_stop")
-    if MUSIC.match(simple):
+    if MUSIC.match(re.sub(r"^(?:nein|ja|ok|okay|also|dann|gut|na dann)\s+", "", simple)):
         return FastPathMatch("media.radio", {}, 0.93, "radio_default")
     if RADIO_NEXT.match(simple):
         return FastPathMatch("media.radio_next", {}, 0.93, "radio_next")

@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.19.0"
+STYLE_VERSION = "2.19.1"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -813,6 +813,7 @@ class PlainStyle:
             "not_processed": "Das konnte ich nicht vollständig verarbeiten. Bitte formulieren Sie es anders.",
             "invented_links": "Echte Suchergebnisse habe ich dazu nicht. Sagen Sie „Such nach …“, dann sehe ich nach.",
             "fake_call": "Das habe ich gar nicht ausgeführt – das Sprachmodell hat es nur behauptet. Sagen Sie es bitte als direkten Befehl, etwa „Spiel Radio Antenne Bayern“.",
+            "fake_claim": "Das kann ich gar nicht ausführen – dafür ist nichts mit mir verbunden.",
             "max_iterations": "Ich habe die Aufgabe nach mehreren Schritten angehalten, um nichts Unbeabsichtigtes "
                               "zu tun.",
             "confirm_in_app": "Für diese Aktion benötige ich Ihre Bestätigung in der App.",
@@ -1385,6 +1386,8 @@ class JarvisStyle(PlainStyle):
             "generic_error": f"{apology} Dabei ist ein Fehler aufgetreten.",
             "fake_call": (f"Das habe ich gar nicht ausgeführt{', ' + self.address if self.address else ''} – mein Sprachmodell hat es "
                           "nur behauptet. Sagen Sie es bitte als direkten Befehl, etwa „Spiel Radio Antenne Bayern“."),
+            "fake_claim": (f"Verzeihung{', ' + self.address if self.address else ''} – das kann ich gar nicht ausführen, dafür ist "
+                           "nichts mit mir verbunden. Mein Sprachmodell hat sich das ausgedacht."),
             "invented_links": (f"Echte Suchergebnisse habe ich dazu nicht{', ' + self.address if self.address else ''} – und "
                                "Links erfinde ich nicht. Sagen Sie „Such nach …“, dann sehe ich im Web nach."),
             "no_passwords": (f"Passwörter tippe ich aus Sicherheitsgründen nicht ein{', ' + self.address if self.address else ''} "

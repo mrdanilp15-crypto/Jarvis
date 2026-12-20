@@ -141,3 +141,25 @@ def test_training_log_collects_and_marks_wrong(orchestrator, situation, tmp_path
     lines = [json.loads(line) for line in (tmp_path / "t.jsonl").read_text(encoding="utf-8").splitlines()]
     assert lines[0]["tools"][0]["capability"] == "home.set_light" and lines[1] == {**lines[1], "wrong": "Mach das Licht in der Küche an"}
     assert orc.training.count() == 2
+
+
+@pytest.mark.parametrize("text", ["Ich hätt gern eine Shisha und Musik dazu.", "OK. Ein Lied.", "Nein, such ein Lied aus.",
+                                  "Spiel mir mal ein Lied"])
+def test_music_wishes_from_the_chat(text):
+    from jarvis.fastpath import FastPath
+
+    assert FastPath({}, {}).match(text).capability == "media.radio"
+
+
+@pytest.mark.parametrize("reply,claimed", [
+    ("Selbstverständlich, Sir. Ich stelle den Rauchmelder aus und sorge für Luft.", True),
+    ("Ich werde ein passendes Musikstück finden und starten lassen.", True),
+    ("Ich kümmere mich um Ihre Bockshornakazie, Sir.", True),
+    ("Möchten Sie, dass ich einen Timer stelle?", False), ("Ich stelle mir das schön vor.", False),
+])
+def test_invented_actions_are_retracted(orchestrator, situation, reply, claimed):
+    result = asyncio.run(orchestrator.handle_turn(TurnRequest("Ja, ich rauch jetzt erstmal eine Shisha", "c1", ALEX),
+                                                  provider=ScriptedProvider([say(reply)]), situation=situation))
+    assert result.retracted is claimed
+    if claimed:
+        assert "nichts mit mir verbunden" in result.text
