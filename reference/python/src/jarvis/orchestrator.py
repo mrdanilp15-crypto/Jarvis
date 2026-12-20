@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from .calc import volume
-from . import fun, recipes
+from . import fun, insight, recipes
 from .extras import carrier_for, extra_answer, parcel_request, tracking_url
 from .context import ContextBuilder, Situation
 from .errors import JarvisError
@@ -220,6 +220,10 @@ def _stem(word: str) -> str:
     return word
 
 
+LEARN_REPORT = re.compile(r"(?i)^(?:jarvis,? )?(?:was hast du (?:diese woche |heute |in letzter zeit |zuletzt |bisher )?(?:alles )?"
+                          r"(?:gelernt|dazugelernt)|lernbericht|zeig (?:mir )?(?:deinen |den )?lernbericht)\??$")
+REFLECT_NOW = re.compile(r"(?i)^(?:jarvis,? )?(?:denk(?:e)? (?:mal )?über (?:den tag|heute|unsere gespräche) nach|reflektiere(?: dich)?|"
+                         r"lerne aus (?:heute|dem tag|unseren gesprächen))[.!]*$")
 SPEAKER_ENROLL = re.compile(r"(?i)^(?:jarvis,? )?(?:lern(?:e)? meine stimme|merk dir meine stimme|das bin ich|das war ich)"
                             r"(?:[,.]? (?:ich bin|ich heiße|hier ist|hier spricht) (?P<name>[\wäöüß]+))?[.!]*$")
 SPEAKER_WHO = re.compile(r"(?i)^(?:jarvis,? )?(?:wer spricht(?: gerade)?|erkennst du (?:mich|meine stimme)|weißt du,? wer ich bin)\??$")
@@ -290,6 +294,7 @@ class Session:
     last_turn_at: datetime | None = None
     last_turn: tuple[str, str, str, list[str]] | None = None  # (Satz, Antwort, Weg, Werkzeuge) – für „Das war falsch“
     game: Any = None  # fun.Game: laufendes Quiz/Rätsel – der nächste Satz ist die Antwort
+    clarify: Any = None  # Rückfrage „Meinten Sie A oder B?“: (Optionen, ursprünglicher Satz)
     recipe: Any = None  # laufendes Rezept: {"title","ingredients","steps","idx","timer"}
     dims: tuple[list[float], str] | None = None  # zuletzt genannte Maße („3940 x 1750 x 1730“) für Anschlusssätze
     last_domains: frozenset[str] = frozenset()  # Werkzeugbereiche der letzten Runde (für Anschlusssätze, toolgate.py)
@@ -386,6 +391,8 @@ class Orchestrator:
         self.protocols: Any = None  # protocols.ProtocolStore – „Protokoll Gute Nacht“
         self._away: dict[str, datetime] = {}
         self._last_speaker: str | None = None
+        self.prefs: Any = None  # insight.Preferences – Vorlieben je Tageszeit (Sender, Helligkeit)
+        self.lessons: Any = None  # insight.Lessons – Lehren aus dem nächtlichen Nachdenken
         self.speakers: Any = None  # voice.speaker.SpeakerBook – Stimmprofile (nur mit lokaler Erkennung)
         self._last_parcel: tuple[str, str] | None = None  # „Wo ist mein Paket?“ ohne Nummer: die zuletzt genannte  # „Ich gehe jetzt“ – wann, für „Sie waren 2 Stunden weg“
         self.feedback: Any = None  # feedback.FeedbackStore – „Das war falsch“
@@ -417,10 +424,34 @@ class Orchestrator:
             req = replace(req, text=fixed)  # gelernter Hörfehler
         if situation is not None and not situation.location and (home := await self._home_from_memory(req)):
             situation = replace(situation, location=home)  # „Ich wohne in Memmingen“ gilt fürs Wetter
+        teach_from: str | None = None  # „Nein, ich meinte …“ / Antwort auf eine Rückfrage: danach den alten Satz lernen
+        early: TurnResult | None = None
+        session0 = self.sessions.get(req.session_id)
+        if session0 is not None and session0.clarify is not None:
+            options, original = session0.clarify
+            session0.clarify = None
+            choice = insight.clarify_choice(req.text, options)
+            if choice is False:
+                early = TurnResult(self.style.clarify_declined(), route="conversation")
+            elif choice:
+                teach_from, req = original, replace(req, text=choice)
+        elif (session0 is not None and session0.last_turn is not None and (fix := insight.CORRECTION.match(req.text.strip()))
+              and self._clear_command(fix["what"].strip(), req, situation)):
+            teach_from = session0.last_turn[0]
+            if self.learned is not None:
+                self.learned.forget(teach_from)
+            if self.training is not None:
+                self.training.mark_wrong(teach_from)
+            req = replace(req, text=fix["what"].strip())
         try:
-            result = await self._handle(req, provider=provider, situation=situation, stream=stream, effort=effort)
+            result = early or await self._handle(req, provider=provider, situation=situation, stream=stream, effort=effort)
         finally:
             _ON_STATUS.reset(token)
+        if teach_from and self.learned is not None and result.route == "fast_path" and len(result.actions) == 1 \
+                and result.actions[0].status == "succeeded" and teach_from.strip().lower() != req.text.strip().lower():
+            action = result.actions[0]
+            if self.learned.learn(teach_from, action.capability, dict(action.arguments)):
+                result.text = f"{result.text} {self.style.correction_learned(teach_from)}"
         await stream.flush()
         if remark := self._night_remark(req, situation, result):
             result.text = f"{result.text} {remark}"
@@ -518,6 +549,13 @@ class Orchestrator:
                 )
                 return self._fast_path_result(record, {"title": item.get("title")})
 
+        # Lernbericht und Nachdenken auf Zuruf
+        if LEARN_REPORT.match(req.text.strip()):
+            return TurnResult(await self._learn_report(req, situation), route="fast_path")
+        if REFLECT_NOW.match(req.text.strip()):
+            learned_now = await self.reflect(provider, situation.now.date())
+            return TurnResult(self.style.reflected(learned_now), route="fast_path")
+
         # Spiele (Quiz, Rätsel, Kopfrechnen, Wer bin ich?): Fragen und Lösungen fest, ohne Sprachmodell
         if (played := self._play(req.text, session)) is not None:
             return played
@@ -603,6 +641,8 @@ class Orchestrator:
             arguments = self._interpret(match, situation)
             if self.registry.get(match.capability) is None:
                 return TurnResult(text=self.style.unavailable(match.capability), route="fast_path")
+            if self.prefs is not None:
+                arguments, _ = self.prefs.fill(match.capability, arguments, situation.now)
             await report("action", capability=match.capability)
             record = await self.request_action(
                 capability=match.capability, arguments=arguments, principal=req.principal,
@@ -639,6 +679,16 @@ class Orchestrator:
         if intent is None and lookup is None and SELF_QUESTION.search(req.text) and self.memory is not None:
             if (answer := await self._from_memory(req)) is not None:
                 return TurnResult(answer, route="fast_path")
+
+        # 3e) Befehlsartiger Satz, den ich nicht sicher verstehe: nachfragen statt raten („Meinten Sie …?“)
+        if intent is None and lookup is None and self.fast_path is not None:
+            known = [v.get("said", k) for k, v in (self.learned.items.items() if self.learned is not None else [])]
+            options = [] if self.fast_path.match(req.text, default_area=req.principal.area, now=situation.now) else \
+                [o for o in insight.clarify_candidates(req.text, known[-200:])
+                 if self._clear_command(o, req, situation) or (self.learned is not None and self.learned.match(o))]
+            if options:
+                session.clarify = (options, req.text)
+                return TurnResult(self.style.clarify_ask(options), route="conversation", awaiting_reply=True)
 
         # 4) Wissensfragen und Folgesätze zum Thema: nachschlagen statt raten
         sources, researched = "", []
@@ -684,6 +734,8 @@ class Orchestrator:
             except Exception:  # degradierter Modus: ohne Erinnerungen weiterarbeiten
                 log.warning("memory recall failed; continuing without memories", exc_info=True,
                             extra={"correlation_id": req.correlation_id})
+        if self.lessons is not None and self.lessons.items:
+            memories = [*(f"(Gelernt) {t}" for t in self.lessons.texts()[-15:]), *memories]
         system = self.context.system_prompt(situation, memories)
         session.transcript.append(UserTurn(req.text, context=system.dynamic, sources=sources))
         known = frozenset(c.domain for c in self.registry.all())
@@ -1200,6 +1252,44 @@ class Orchestrator:
             return TurnResult(exc.user_message or "Das konnte ich nicht anlegen.", route="fast_path")
         return TurnResult(self.style.custom_command_text(trigger, steps, known), route="fast_path")
 
+    def _clear_command(self, text: str, req: TurnRequest, situation: Situation) -> bool:
+        """Ein eindeutiger, ausführbarer Sofortbefehl (keine Vermutung, kein fehlendes Gerät)?"""
+        if self.fast_path is None:
+            return False
+        m = self.fast_path.match(text, default_area=req.principal.area, now=situation.now)
+        return (m is not None and self.registry.get(m.capability) is not None and m.grammar not in ("pc_open_guess", "incomplete")
+                and not m.grammar.endswith("_unavailable"))
+
+    async def reflect(self, provider: LLMProvider, day: Any) -> list[str] | None:
+        """Nächtliches Nachdenken: das Sprachmodell liest die Gespräche des Tages und schreibt dauerhafte Lehren auf."""
+        if self.lessons is None or self.history is None:
+            return []
+        rows = self.history.day_all(day)
+        if len(rows) < 3:
+            return []
+        _, wrong = insight.training_entries(getattr(self.training, "path", None))
+        text = insight.reflection_input(rows, [w for w, at in wrong.items() if at.startswith(day.isoformat())],
+                                        self.lessons.texts())
+        try:
+            response = await provider.complete(system=SystemPrompt(insight.REFLECT_PROMPT), transcript=[UserTurn(text)],
+                                               tools=[], effort=None)
+        except Exception:
+            log.warning("Nachdenken fehlgeschlagen", exc_info=True)
+            return None
+        return self.lessons.add(insight.parse_lessons(response.text), day)
+
+    async def _learn_report(self, req: TurnRequest, situation: Situation) -> str:
+        memories: list[Any] = []
+        if self.memory is not None:
+            try:
+                memories = await self.memory.everything(user_id=self._user_id(req), limit=500)
+            except Exception:
+                memories = []
+        report = insight.week_learning(today=situation.now.date(), learned=self.learned, fixes=self.speech_fixes,
+                                       lessons=self.lessons, memories=memories,
+                                       training_path=getattr(self.training, "path", None), prefs=self.prefs)
+        return self.style.learn_report(report)
+
     def _speaker(self, text: str) -> TurnResult | None:
         text = text.strip()
         enroll, who, forget = SPEAKER_ENROLL.match(text), SPEAKER_WHO.match(text), SPEAKER_FORGET.match(text)
@@ -1316,6 +1406,12 @@ class Orchestrator:
             return self.style.memory_answer([second_person(i.content) for i in items[:6]], None)
         words = {_stem(w) for w in re.findall(r"[a-zäöüß]{3,}", low) if w not in SELF_STOP}
         hits = [i.content for i in items if words & {_stem(w) for w in re.findall(r"[a-zäöüß]{3,}", i.content.lower())}]
+        if not hits:  # nach Bedeutung statt nach gleichen Wörtern („Was weiß ich über mein Auto?“ -> „Der Golf …“)
+            try:
+                found = await self.memory.search_items(req.text, user_id=self._user_id(req), top_k=3, min_similarity=0.55)
+                hits = [item.content for item, _ in found]
+            except Exception:
+                hits = []
         return self.style.memory_answer([second_person(h) for h in hits[:3]], req.text)
 
     def _dims_followup(self, match: FastPathMatch | None, text: str, session: Session) -> FastPathMatch | str | None:
@@ -1433,6 +1529,9 @@ class Orchestrator:
             if self.training is not None:
                 self.training.add(req.text, result.text, result.route,
                                   [{"capability": a.capability, "arguments": a.arguments} for a in result.actions])
+            if self.prefs is not None:
+                for action in done:
+                    self.prefs.record(action.capability, dict(action.arguments), situation.now)
             last, last_at = previous
             if (self.speech_fixes is not None and last is not None and last_at is not None and result.route == "fast_path"
                     and done and last[2].startswith(("llm", "conversation")) and not last[3]

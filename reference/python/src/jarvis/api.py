@@ -469,6 +469,9 @@ def create_app(container: Container) -> FastAPI:
                             for k, v in reversed(list(items.items()))],
                 "speech_fixes": [{"key": k, "heard": k, "meant": v} for k, v in (fixes.data.items() if fixes else [])],
                 "training_examples": training.count() if training is not None else 0,
+                "lessons": [i["text"] for i in reversed(lessons.items)]
+                if (lessons := getattr(container.orchestrator, "lessons", None)) is not None else [],
+                "preferences": prefs.summary() if (prefs := getattr(container.orchestrator, "prefs", None)) is not None else [],
                 "week": {day: sum(counts.values()) for day, counts in activity.week().items()}
                 if (activity := getattr(container.orchestrator, "activity", None)) is not None else {}}
 
@@ -476,7 +479,9 @@ def create_app(container: Container) -> FastAPI:
     async def forget_learned(said: str, who: Principal = Depends(principal)) -> dict:
         learned = getattr(container.orchestrator, "learned", None)
         fixes = getattr(container.orchestrator, "speech_fixes", None)
-        if not ((learned is not None and learned.forget(said)) or (fixes is not None and fixes.forget(said))):
+        lessons = getattr(container.orchestrator, "lessons", None)
+        if not ((learned is not None and learned.forget(said)) or (fixes is not None and fixes.forget(said))
+                or (lessons is not None and lessons.forget(said))):
             raise JarvisError("JRV-NFD-001", "Diesen gelernten Befehl gibt es nicht")
         return {"removed": said}
 

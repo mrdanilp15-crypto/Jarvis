@@ -39,14 +39,16 @@ async def installed_models(provider: Any) -> list[str]:
 
 
 async def compare_models(provider: Any, registry: Any, make_provider: Callable[[str], Any],
-                         clock: Callable[[], float] = time.monotonic, names: list[str] | None = None) -> list[dict[str, Any]]:
+                         clock: Callable[[], float] = time.monotonic, names: list[str] | None = None,
+                         tests: list[tuple[str, set[str]]] | None = None) -> list[dict[str, Any]]:
+    tests = tests or TESTS
     known = frozenset(c.domain for c in registry.all())
     results = []
     for name in names if names is not None else await installed_models(provider):
         candidate = make_provider(name)
         times: list[float] = []
         correct, problems = 0, []
-        for text, allowed in TESTS:
+        for text, allowed in tests:
             tools = registry.tool_specs(wanted_domains(text, known))
             started = clock()
             try:
@@ -60,7 +62,7 @@ async def compare_models(provider: Any, registry: Any, make_provider: Callable[[
             called = {c.name for c in response.tool_calls}
             if (not allowed and not called) or (allowed and called and called <= allowed):
                 correct += 1
-        results.append({"model": name, "correct": correct, "total": len(TESTS),
+        results.append({"model": name, "correct": correct, "total": len(tests),
                         "seconds": round(statistics.median(times), 1) if times else None, "problems": problems[:1]})
     results.sort(key=lambda r: (-r["correct"], r["seconds"] if r["seconds"] is not None else 999))
     return results

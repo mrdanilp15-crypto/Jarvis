@@ -87,6 +87,14 @@ class History:
                                     (actor, start.isoformat(), end.isoformat())).fetchall()
         return [(a[11:16], s, r) for a, s, r in rows]
 
+    def day_all(self, day: date) -> list[tuple[str, str, str]]:
+        """Alle Wortwechsel eines Tages (alle Nutzer) – fürs nächtliche Nachdenken."""
+        start, end = datetime.combine(day, datetime.min.time()), datetime.combine(day + timedelta(days=1), datetime.min.time())
+        with self._lock:
+            rows = self._db.execute("SELECT at, said, reply FROM turns WHERE at >= ? AND at < ? ORDER BY at",
+                                    (start.isoformat(), end.isoformat())).fetchall()
+        return [(a[11:16], s, r) for a, s, r in rows]
+
     def search(self, actor: str, words: str, limit: int = 8) -> list[tuple[str, str, str]]:
         terms = [w for w in re.findall(r"[\wäöüß]{3,}", words.lower())][:5]
         if not terms:

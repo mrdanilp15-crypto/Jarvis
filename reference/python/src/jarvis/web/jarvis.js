@@ -3497,7 +3497,7 @@
       try {
         ({ memories: this.items } = await api("GET", "/v1/settings/memory"));
         this.showTraining(await api("GET", "/v1/training").catch(() => null));
-        ({ learned: this.learned, speech_fixes: this.fixes = [], training_examples: this.examples = 0, week: this.week = {} } = await api("GET", "/v1/settings/learned"));
+        ({ learned: this.learned, speech_fixes: this.fixes = [], training_examples: this.examples = 0, week: this.week = {}, lessons: this.lessons = [], preferences: this.prefs = [] } = await api("GET", "/v1/settings/learned"));
         els.memError.hidden = true;
       } catch (err) { this.fail(err); return; }
       this.render();
@@ -3539,6 +3539,18 @@
         li.append(info, side);
         return li;
       }),
+      ...this.lessons.map((t) => {
+        const li = el("li");
+        const info = el("div");
+        info.append(el("span", "name", t), el("span", "note", "💡 Lehre aus dem nächtlichen Nachdenken"));
+        const side = el("div", "side");
+        side.append(button("Vergessen", "btn danger small", async () => {
+          try { await api("DELETE", `/v1/settings/learned?said=${encodeURIComponent(t)}`); await this.load(); } catch (err) { this.fail(err); }
+        }));
+        li.append(info, side);
+        return li;
+      }),
+      ...this.prefs.map((p) => el("li", "note", `⭐ Vorliebe: ${p}`)),
       el("li", "note", `Gesammelte Gespräche für das spätere Nachtraining: ${this.examples}`),
       this.weekChart());
     },

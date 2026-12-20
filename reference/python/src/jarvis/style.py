@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.23.0"
+STYLE_VERSION = "2.24.0"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -690,6 +690,43 @@ class PlainStyle:
         if unknown:
             text += f" Nicht sicher verstehe ich: {_join(unknown)} – diese Schritte überspringe ich, bis Sie sie anders formulieren."
         return text
+
+    def clarify_ask(self, options: list[str]) -> str:
+        if len(options) == 1:
+            return f"Meinten Sie „{verbatim(options[0])}“?"
+        return f"Meinten Sie „{verbatim(options[0])}“ oder „{verbatim(options[1])}“?"
+
+    def clarify_declined(self) -> str:
+        return "Gut, dann sagen Sie es bitte noch einmal anders – ich lerne mit."
+
+    def correction_learned(self, said: str) -> str:
+        return f"Verstanden – „{verbatim(said)}“ bedeutet ab jetzt genau das."
+
+    def reflected(self, lessons: list[str] | None) -> str:
+        if lessons is None:
+            return "Zum Nachdenken brauche ich das Sprachmodell – das ist gerade nicht erreichbar."
+        if not lessons:
+            return "Ich habe über unsere Gespräche nachgedacht – heute gab es nichts Neues, das ich mir dauerhaft merken müsste."
+        return "Ich habe nachgedacht und mir gemerkt: " + " ".join(f"{verbatim(t.rstrip('.'))}." for t in lessons)
+
+    def learn_report(self, r: dict) -> str:
+        parts = []
+        if r["facts"]:
+            parts.append(f"{len(r['facts'])} neue Fakten über Sie, zum Beispiel: {second_person(r['facts'][0])}")
+        if r["commands"]:
+            parts.append(f"{len(r['commands'])} neue Befehlssätze, etwa „{verbatim(r['commands'][-1])}“")
+        if r["lessons"]:
+            parts.append(f"{len(r['lessons'])} Lehren aus dem Nachdenken, etwa: {verbatim(r['lessons'][-1].rstrip('.'))}")
+        if r["preferences"]:
+            parts.append("Ihre Vorlieben: " + "; ".join(r["preferences"][:3]))
+        if r["fixes"]:
+            parts.append(f"{r['fixes']} gelernte Hörfehler insgesamt")
+        head = "Diese Woche habe ich gelernt: " + ". ".join(parts) + "." if parts else \
+            "Diese Woche habe ich noch nichts Neues gelernt."
+        n = r["conversations"]
+        tail = f" {n} Gespräch{'e sind' if n != 1 else ' ist'} diese Woche fürs Nachtraining gesammelt"
+        tail += f", {r['wrong']} davon haben Sie als falsch markiert – die lasse ich beim Training weg." if r["wrong"] else "."
+        return head + tail
 
     def speaker_needs_local(self) -> str:
         return ("Stimmen erkenne ich nur mit der lokalen Spracherkennung. Stellen Sie im Zahnrad unter "

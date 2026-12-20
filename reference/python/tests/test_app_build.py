@@ -36,7 +36,8 @@ def test_without_api_key_cloud_is_disabled(config_path, monkeypatch):
     # Smart Home (sucht Home Assistant), Timer-Planer und Vorwärmen des lokalen Modells (In-Memory-Bus)
     assert [job.__qualname__ for job in background] == ["SmartHome.run", "AlarmScheduler.run",
                                                          "build.<locals>.warm_up_local_model", "WatchService.run",
-                                                         "ProtocolStore.run_scheduled", "SelfTrainer.nightly", "RuleService.run",
+                                                         "ProtocolStore.run_scheduled", "SelfTrainer.nightly",
+                                                             "build.<locals>.nightly_reflection", "RuleService.run",
                                                          "run_routines"]
     for job in background:
         job.close()

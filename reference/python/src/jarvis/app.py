@@ -16,7 +16,7 @@ import logging
 import os
 import re
 from collections.abc import AsyncIterator, Coroutine
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -47,6 +47,7 @@ from .smarthome import SmartHome
 from .patterns import PatternLearner, action_call, describe, run_routines
 from .sysmon import register_sysmon_capabilities
 from .voice.local import create_local_speech
+from .insight import Lessons, Preferences, personal_tests
 from .voice.speaker import SpeakerBook
 from .skills import register_assistant_capabilities
 from .timers import Alarm, AlarmScheduler, Notifier, register_timer_capabilities
@@ -55,7 +56,7 @@ from .policy import PolicyContext, PolicyEngine, Principal
 from .backup import make_backup
 from .calc import register_calc_capabilities
 from .lists import ListStore, register_list_capabilities
-from .modelcompare import compare_models
+from .modelcompare import TESTS, compare_models
 from .activity import ActivityLog
 from .selftrain import ClipStore, SelfTrainer, register_selftrain_capabilities
 from .learning import learned_vocabulary
@@ -377,6 +378,8 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
     orchestrator.speech_fixes = SpeechFixes(data_dir / "speech_fixes.json")
     orchestrator.habits = Habits(data_dir / "habits.json")
     orchestrator.training = TrainingLog(data_dir / "training.jsonl")
+    orchestrator.prefs = Preferences(data_dir / "preferences.json")
+    orchestrator.lessons = Lessons(data_dir / "lessons.json")
     register_learning_capabilities(registry, orchestrator.history)
     register_assistant_capabilities(registry, probes=probes, weather=weather.handler if weather else None,
                                     calendar=calendar_entries, activity=orchestrator.activity)
@@ -574,7 +577,9 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
             return OllamaProvider(base_url=str(local._client.base_url), model=name, num_ctx=local.num_ctx,
                                   keep_alive=0, timeout_s=180.0)
 
-        return {r["model"]: r["correct"] for r in await compare_models(local, registry, make, names=names)}
+        # Prüfstand: die festen Aufgaben plus echte Befehle des Nutzers (nicht als falsch markiert)
+        tests = [*TESTS, *personal_tests(data_dir / "training.jsonl")]
+        return {r["model"]: r["correct"] for r in await compare_models(local, registry, make, names=names, tests=tests)}
 
     trainer = SelfTrainer(
         data_dir, clips=clips, fixes=lambda: dict(orchestrator.speech_fixes.data), evaluate=evaluate_models,
@@ -583,6 +588,22 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
         current_whisper=lambda: str(getattr(getattr(speech, "transcriber", None), "model_name", "medium")))
     container.selftrain = trainer
     background.append(trainer.nightly(lambda: datetime.now(tz)))
+
+    async def nightly_reflection() -> None:
+        """Gegen 2:30 Uhr: über den vergangenen Tag nachdenken (schnell, ohne Grafikkarten-Training)."""
+        while True:
+            now = datetime.now(tz)
+            target = now.replace(hour=2, minute=30, second=0, microsecond=0)
+            if target <= now:
+                target += timedelta(days=1)
+            await asyncio.sleep((target - now).total_seconds())
+            try:
+                await orchestrator.reflect(container.router.local, (target - timedelta(days=1)).date())
+            except Exception:
+                log.warning("Nächtliches Nachdenken fehlgeschlagen", exc_info=True)
+
+    if os.environ.get("JARVIS_REFLECT", "1") != "0":
+        background.append(nightly_reflection())
     register_selftrain_capabilities(registry, trainer)
 
     registry.register(Capability(

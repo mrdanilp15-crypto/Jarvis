@@ -1,5 +1,15 @@
 # Änderungsprotokoll
 
+## 2.24.0 – besser lernen
+
+- **Nächtliches Nachdenken:** gegen 2:30 Uhr liest das Sprachmodell die Gespräche des Tages und schreibt Lehren auf (Vorlieben, Wortwahl, eigene Fehler). Sie fließen in jede Antwort ein. Auf Zuruf: „Denk über heute nach“. Abschalten: `JARVIS_REFLECT=0`.
+- **Erinnern nach Bedeutung:** Fragen über sich selbst finden Gemerktes auch ohne gleiche Wörter (Embedding-Modell).
+- **Aus Korrekturen lernen:** „Nein, ich meinte mach das Licht an“ führt das Richtige aus und lernt den ersten Satz als diesen Befehl.
+- **Rückfragen statt Raten:** bei fast erkannten Befehlen „Meinten Sie … oder …?“ – die Antwort wird gelernt.
+- **Lernbericht:** „Was hast du diese Woche gelernt?“; Lehren und Vorlieben im Gedächtnis-Reiter (löschbar).
+- **Eigener Prüfstand:** nach dem Nachtraining zählen auch die echten Befehle des Nutzers (ohne als falsch markierte).
+- **Vorlieben:** Sender und Licht-Helligkeit je Tageszeit – nach dreimal gleicher Wahl Standard bei offenen Befehlen.
+
 ## 2.23.0
 
 - **Spiele:** Quiz, Rätsel, „Wer bin ich?“ und Kopfrechnen – sofort, ohne Sprachmodell.
