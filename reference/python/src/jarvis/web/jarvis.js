@@ -17,7 +17,7 @@
     homeNow: $("#home-now"), homeError: $("#home-error"), homeSetup: $("#home-setup"), homeFound: $("#home-found"),
     homeUrl: $("#home-url"), homeSearch: $("#home-search"), homeLogin: $("#home-login"), homeToken: $("#home-token"),
     homeTokenSave: $("#home-token-save"), homeConnected: $("#home-connected"), homeRooms: $("#home-rooms"),
-    memList: $("#mem-list"), memError: $("#mem-error"), memEmpty: $("#mem-empty"), memFilter: $("#mem-filter"),
+    learnedList: $("#learned-list"), memList: $("#mem-list"), memError: $("#mem-error"), memEmpty: $("#mem-empty"), memFilter: $("#mem-filter"),
     protoList: $("#proto-list"), protoNew: $("#proto-new"), protoEdit: $("#proto-edit"), protoName: $("#proto-name"),
     protoTriggers: $("#proto-triggers"), protoSteps: $("#proto-steps"), protoSave: $("#proto-save"),
     protoCancel: $("#proto-cancel"), protoTime: $("#proto-time"), protoDays: $("#proto-days"), protoError: $("#proto-error"),
@@ -211,7 +211,9 @@
     "media.radio_stop": ["📻", "Radio aus"], "info.weather": ["⛅", "Wetter"], "info.news": ["📰", "Nachrichten"],
     "info.time": ["🕒", "Uhrzeit"], "info.stock": ["📈", "Börse"], "timer.start": ["⏱", "Timer"], "timer.list": ["⏱", "Timer"],
     "timer.cancel": ["⏱", "Timer aus"], "reminder.create": ["🔔", "Erinnerung"], "message.announce": ["📢", "Durchsage"],
-    "system.monitor": ["📊", "Systemwerte"], "pc.system_action": ["🖥", "System"], "web.search": ["🔎", "Websuche"],
+    "system.monitor": ["📊", "Systemwerte"], "media.radio_next": ["📻", "Nächster Sender"], "media.radio_favorite": ["⭐", "Lieblingssender"],
+    "info.spell": ["🔤", "Buchstabieren"], "info.translate": ["🌐", "Übersetzung"], "assistant.day_review": ["📅", "Tagesrückblick"],
+    "assistant.history": ["🕘", "Verlauf"], "memory.remember": ["🧠", "Gemerkt"], "pc.system_action": ["🖥", "System"], "web.search": ["🔎", "Websuche"],
   };
   const DOMAIN_NAMES = {
     home: ["🏠", "Haus"], media: ["🎵", "Medien"], pc: ["🖥", "PC"], info: ["ℹ", "Info"], timer: ["⏱", "Timer"],
@@ -3358,15 +3360,31 @@
     async load() {
       try {
         ({ memories: this.items } = await api("GET", "/v1/settings/memory"));
+        ({ learned: this.learned } = await api("GET", "/v1/settings/learned"));
         els.memError.hidden = true;
       } catch (err) { this.fail(err); return; }
       this.render();
+    },
+    learned: [],
+    renderLearned() {
+      els.learnedList.replaceChildren(...(this.learned.length ? this.learned.map((c) => {
+        const li = el("li");
+        const info = el("div");
+        info.append(el("span", "name", `„${c.said}“`), el("span", "note", `${capName(c.capability).join(" ")} · gelernt ${c.learned ?? ""}`));
+        const side = el("div", "side");
+        side.append(button("Verlernen", "btn danger small", async () => {
+          try { await api("DELETE", `/v1/settings/learned?said=${encodeURIComponent(c.key)}`); await this.load(); } catch (err) { this.fail(err); }
+        }));
+        li.append(info, side);
+        return li;
+      }) : [el("li", "note", "Noch nichts gelernt.")]));
     },
     fail(err) { els.memError.textContent = err.message; els.memError.hidden = false; },
     render() {
       const q = els.memFilter.value.trim().toLowerCase();
       const shown = this.items.filter((m) => !q || m.content.toLowerCase().includes(q));
       els.memEmpty.hidden = this.items.length > 0;
+      this.renderLearned();
       els.memList.replaceChildren(...shown.map((m) => {
         const li = el("li");
         const info = el("div");

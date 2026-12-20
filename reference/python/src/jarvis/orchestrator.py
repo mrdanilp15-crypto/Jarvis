@@ -43,6 +43,7 @@ from .llm.base import (
     UserTurn,
 )
 from .maildialog import MailDraft, Step, advance, compose_body, take_recipient
+from .learning import extract_fact
 from .memory import MemoryService
 from .pc import resolve_recipient
 from .policy import Decision, PolicyContext, PolicyEngine, Principal
@@ -297,6 +298,8 @@ class Orchestrator:
         self.protocols: Any = None  # protocols.ProtocolStore – „Protokoll Gute Nacht“
         self.feedback: Any = None  # feedback.FeedbackStore – „Das war falsch“
         self.activity: Any = None  # activity.ActivityLog – zählt Erledigtes für den Tagesrückblick
+        self.history: Any = None  # learning.History – jeder Wortwechsel, auch über Neustarts
+        self.learned: Any = None  # learning.LearnedCommands – vom Sprachmodell gelernte Sätze
         self._night_noted: dict[str, Any] = {}  # actor -> Datum der letzten nächtlichen Bemerkung
 
     # ------------------------------------------------------------------
@@ -326,6 +329,8 @@ class Orchestrator:
         session = self.sessions.get(req.session_id)
         if session is not None and not result.retracted:
             session.last_turn = (req.text, result.text, result.route, [a.capability for a in result.actions])
+        if not result.retracted and result.text and not result.pending_confirmation:
+            self._learn(req, result)
         result.awaiting_reply = bool(session and (session.expect or session.mail or
                                                   (session.offer and session.offer.affirm)))
         if session is not None and result.text and not result.route.startswith("llm"):
@@ -350,6 +355,9 @@ class Orchestrator:
         if session is None or (now - session.last_active).total_seconds() > self.session_idle_timeout_s:
             # Neuer Dialog-Kontext: Verlauf und Taint werden zurückgesetzt, das Langzeitgedächtnis bleibt.
             session = self.sessions[req.session_id] = Session(req.session_id)
+            if self.history is not None:  # die letzten Wortwechsel – auch nach einem Neustart weiß JARVIS, worum es ging
+                for said, reply in self.history.recent(req.principal.actor, 6):
+                    session.transcript += [UserTurn(said), AssistantTurn(reply, [], provider="system")]
         session.last_active = now
 
         # 1) Offene Bestätigung? Nur deterministisch auflösen – nie über das LLM.
@@ -365,7 +373,9 @@ class Orchestrator:
                 return TurnResult(self.style.feedback_text("nothing"), route="conversation")
             self.feedback.add(said=previous[0], reply=previous[1], route=previous[2], tools=previous[3],
                               actor=req.principal.actor)
-            return TurnResult(self.style.feedback_text("saved"), route="conversation")
+            unlearned = self.learned is not None and self.learned.forget(previous[0])
+            text = self.style.feedback_text("saved") + (" Den gelernten Befehl habe ich wieder verlernt." if unlearned else "")
+            return TurnResult(text, route="conversation")
 
         # Protokoll („Protokoll Gute Nacht“, eigene Auslöser): mehrere Sofortbefehle nacheinander
         if self.protocols is not None and (found := self.protocols.match(req.text)) is not None:
@@ -406,6 +416,9 @@ class Orchestrator:
                                          now=situation.now) or match
         match = self._correct(match, intent, req.text, session, now)
         match = self._on_topic(match, req.text, session)
+        if (match is None and intent is None and self.learned is not None and (hit := self.learned.match(req.text))
+                and self.registry.get(hit["capability"]) is not None):
+            match = FastPathMatch(hit["capability"], dict(hit["arguments"]), 0.9, "learned")
         lookup = None
         if match is not None and match.capability == LOOKUP:  # Korrektur einer Wissensfrage („ich meinte …“)
             lookup, match = Lookup(match.arguments["query"], match.arguments.get("hint")), None
@@ -468,6 +481,15 @@ class Orchestrator:
         # 3b) Mehrere Befehle in einem Satz („Mach das Licht an und spiel Radio“): nacheinander als Sofortbefehle
         if intent is None and (multi := await self._multi(req, situation)) is not None:
             return multi
+        # 3c) Persönliche Aussage („Ich wohne in Memmingen“): von selbst merken
+        if (intent is None and lookup is None and (fact := extract_fact(req.text))
+                and self.registry.get("memory.remember") is not None):
+            record = await self.request_action(
+                capability="memory.remember", arguments={"content": fact}, principal=req.principal,
+                correlation_id=req.correlation_id, session_id=req.session_id, via="fast_path",
+                ctx=PolicyContext(tainted=False, allowed_domains=None, mode=req.mode, now=situation.now))
+            if record.status == "succeeded":
+                return TurnResult(self.style.fact_noted(fact), route="fast_path", actions=[record])
 
         # 4) Wissensfragen und Folgesätze zum Thema: nachschlagen statt raten
         sources, researched = "", []
@@ -1034,6 +1056,18 @@ class Orchestrator:
         return TurnResult(self.style.protocol_text(protocol.name, steps, spoken), route="protocol", actions=actions,
                           pending_confirmation=pending,
                           card={"type": "protocol", "name": protocol.name, "steps": steps})
+
+    def _learn(self, req: TurnRequest, result: TurnResult) -> None:
+        """Verlauf schreiben; hat das Sprachmodell genau einen sicheren Befehl ausgeführt, den Satz als Befehl lernen."""
+        try:
+            if self.history is not None:
+                self.history.add(req.principal.actor, req.text, result.text)
+            done = [a for a in result.actions if a.status == "succeeded" and not a.capability.startswith(("info.wikipedia", "web."))]
+            if (self.learned is not None and result.route.startswith("llm") and len(done) == 1
+                    and len(result.actions) == 1 and not result.tainted):
+                self.learned.learn(req.text, done[0].capability, dict(done[0].arguments))
+        except Exception:  # Lernen darf nie eine Antwort kosten
+            log.warning("learning failed", exc_info=True)
 
     async def _multi(self, req: TurnRequest, situation: Situation) -> TurnResult | None:
         """Nur wenn jeder Teil ein eindeutiger Sofortbefehl ist – sonst entscheidet wie bisher das Sprachmodell."""

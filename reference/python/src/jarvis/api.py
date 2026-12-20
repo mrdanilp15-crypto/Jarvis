@@ -432,6 +432,21 @@ def create_app(container: Container) -> FastAPI:
         return {"memories": [{"id": i.id, "content": i.content, "household": i.user_id is None,
                               "created_at": i.created_at.isoformat()} for i in items]}
 
+    @app.get("/v1/settings/learned", tags=["Einstellungen"])
+    async def list_learned(who: Principal = Depends(principal)) -> dict:
+        """Sätze, die JARVIS vom Sprachmodell als Befehl gelernt hat – beim nächsten Mal sofort und ohne Modell."""
+        learned = getattr(container.orchestrator, "learned", None)
+        items = learned.items if learned is not None else {}
+        return {"learned": [{"key": k, "said": v.get("said", k), "capability": v["capability"], "learned": v.get("learned")}
+                            for k, v in reversed(list(items.items()))]}
+
+    @app.delete("/v1/settings/learned", tags=["Einstellungen"])
+    async def forget_learned(said: str, who: Principal = Depends(principal)) -> dict:
+        learned = getattr(container.orchestrator, "learned", None)
+        if learned is None or not learned.forget(said):
+            raise JarvisError("JRV-NFD-001", "Diesen gelernten Befehl gibt es nicht")
+        return {"removed": said}
+
     @app.put("/v1/settings/memory/{memory_id}", tags=["Einstellungen"])
     async def edit_memory(memory_id: str, body: MemoryIn, who: Principal = Depends(principal)) -> dict:
         service, user = memory_service(), memory_user(who)

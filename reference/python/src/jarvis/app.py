@@ -56,6 +56,7 @@ from .calc import register_calc_capabilities
 from .lists import ListStore, register_list_capabilities
 from .modelcompare import compare_models
 from .activity import ActivityLog
+from .learning import History, LearnedCommands, register_learning_capabilities
 from .language import register_language_capabilities
 from .radio import RadioMemory, register_radio_capabilities
 from .feedback import FeedbackStore
@@ -314,6 +315,9 @@ def build(config_path: Path) -> tuple[Container, list[Coroutine[Any, Any, None]]
 
     weather = registry.get("info.weather")
     orchestrator.activity = ActivityLog(data_dir / "activity.json")
+    orchestrator.history = History(data_dir / "history.db")
+    orchestrator.learned = LearnedCommands(data_dir / "learned.json")
+    register_learning_capabilities(registry, orchestrator.history)
     register_assistant_capabilities(registry, probes=probes, weather=weather.handler if weather else None,
                                     calendar=calendar_entries, activity=orchestrator.activity)
 

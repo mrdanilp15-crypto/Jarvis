@@ -558,6 +558,22 @@ paths:
                         content: { type: string }
                         household: { type: boolean }
                         created_at: { type: string, format: date-time }
+  /v1/settings/learned:
+    get:
+      tags: [Einstellungen]
+      summary: Vom Sprachmodell gelernte Befehlssätze
+      operationId: listLearned
+      responses:
+        "200": { description: Gelernte Sätze mit Fähigkeit und Datum }
+    delete:
+      tags: [Einstellungen]
+      summary: Gelernten Befehl verlernen
+      operationId: forgetLearned
+      parameters:
+        - { name: said, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Verlernt }
+        "404": { $ref: "#/components/responses/Problem" }
   /v1/settings/memory/{memory_id}:
     put:
       tags: [Einstellungen]

@@ -1,0 +1,179 @@
+"""Selbst dazulernen – lokal, ohne Training:
+
+- ``extract_fact``: persönliche Aussagen („Ich wohne in Memmingen“, „Mein Hund heißt Bello“) merkt JARVIS von selbst.
+- ``History``: jeder Wortwechsel bleibt (data/history.db) – auch nach einem Neustart weiß JARVIS, worüber gesprochen wurde.
+- ``LearnedCommands``: Hat das Sprachmodell einen Satz in genau einen sicheren Befehl übersetzt, kennt JARVIS den Satz
+  danach selbst – beim nächsten Mal sofort und ohne Modell. „Das war falsch“ verlernt ihn wieder.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import threading
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+# --------------------------------------------------------------------------------------------------- Fakten
+_NAME = r"[A-ZÄÖÜa-zäöüß][\wäöüß.'-]*(?:\s+[A-ZÄÖÜ][\wäöüß.'-]*){0,3}"
+_PEOPLE = (r"frau|mann|freundin|freund|partner|partnerin|sohn|tochter|bruder|schwester|mutter|mama|vater|papa|oma|opa|"
+           r"hund|katze|kater|chef|chefin|auto|kind|baby|nachbar|nachbarin|kollege|kollegin")
+FACTS = [re.compile(p, re.I) for p in (
+    r"^(?:ich heiße|mein name ist|nenn mich|du kannst mich \w+ nennen) " + _NAME + r"$",
+    r"^ich (?:wohne|lebe) (?:in|im|bei|auf) .{2,60}$",
+    r"^ich komme (?:aus|von) .{2,60}$",
+    r"^ich (?:arbeite|jobbe) (?:als|bei|in|im) .{2,60}$|^ich bin (?:von beruf )?\w{4,}(?:in|er|ent|ant|ist|eur|ker|ler|or) von beruf$|"
+    r"^ich bin von beruf \w{4,}$",
+    r"^ich (?:mag|liebe|hasse|esse gern|esse gerne|trinke gern|trinke gerne|höre gern|höre gerne|spiele gern|spiele gerne) .{2,80}$",
+    r"^ich mag (?:kein|keine|keinen) .{2,60}$|^ich (?:bin|lebe) (?:vegetarier|vegetarierin|veganer|veganerin|vegan)$",
+    r"^(?:mein|meine) lieblings\w+ (?:ist|sind|heißt) .{2,60}$",
+    r"^(?:mein|meine) (?:" + _PEOPLE + r") (?:heißt|ist|wird|hat) .{2,60}$",
+    r"^ich habe (?:einen|eine|ein|zwei|drei|vier|\d) (?:" + _PEOPLE + r"|kinder|hunde|katzen|haustiere?)\b.{0,60}$",
+    r"^(?:mein geburtstag ist|ich habe am .{3,25} geburtstag|ich bin am .{3,25} geboren|ich bin \d{1,3} jahre alt).*$",
+    r"^ich (?:fahre|habe) (?:einen|eine|ein) .{2,40}$",
+    r"^ich (?:stehe|gehe) (?:normalerweise |meistens |immer |unter der woche )?(?:um|gegen) .{1,20} (?:auf|ins bett|schlafen)$",
+    r"^ich spreche .{2,40}$|^ich bin (?:verheiratet|single|ledig|geschieden|verlobt)$",
+)]
+SENSITIVE = re.compile(r"passwort|kennwort|\bpin\b|iban|konto|kreditkarte|krank|krankheit|diagnose|medikament|tabletten|"
+                       r"depression|therapie|schwanger|religion|partei|wähle|sexuell|vorstrafe|schulden", re.I)
+_NOT_FACTS = re.compile(r"^ich (?:mag|liebe|hasse) (?:dich|sie|euch|es|das|ihn|jarvis)$|\b(?:hunger|durst|lust|keine zeit|kopfschmerzen|angst|langeweile|frage|idee|problem)\b|\?$", re.I)
+
+
+def extract_fact(text: str) -> str | None:
+    """Persönliche Aussage als Satz zum Merken („Ich wohne in Memmingen“) – sonst None."""
+    clean = re.sub(r"^(?:(?:hey |ok |okay )?jarvis[,:]?\s+|übrigens,?\s+|also,?\s+|weißt du,?\s+)", "", text.strip(), flags=re.I)
+    clean = re.sub(r"[.!]+$", "", clean).strip()
+    if not 2 < len(clean) <= 120 or SENSITIVE.search(clean) or _NOT_FACTS.search(clean):
+        return None
+    if not any(p.match(clean) for p in FACTS):
+        return None
+    clean = re.sub(r"^nenn mich |^du kannst mich (\w+) nennen", lambda m: "Ich heiße " if m.group(0).lower().startswith("nenn")
+                   else f"Ich heiße {m.group(1)}", clean, flags=re.I)
+    return clean[0].upper() + clean[1:]
+
+
+# --------------------------------------------------------------------------------------------------- Verlauf
+class History:
+    def __init__(self, path: Path | None = None, *, keep_days: int = 365) -> None:
+        self._lock = threading.Lock()
+        self._db = sqlite3.connect(str(path) if path else ":memory:", check_same_thread=False)
+        self._db.execute("CREATE TABLE IF NOT EXISTS turns (at TEXT NOT NULL, actor TEXT NOT NULL, said TEXT NOT NULL, "
+                         "reply TEXT NOT NULL)")
+        self._db.execute("CREATE INDEX IF NOT EXISTS turns_at ON turns (actor, at)")
+        cutoff = (datetime.now() - timedelta(days=keep_days)).isoformat()
+        self._db.execute("DELETE FROM turns WHERE at < ?", (cutoff,))
+        self._db.commit()
+
+    def add(self, actor: str, said: str, reply: str, at: datetime | None = None) -> None:
+        with self._lock:
+            self._db.execute("INSERT INTO turns VALUES (?, ?, ?, ?)",
+                             ((at or datetime.now()).isoformat(), actor, said[:1000], reply[:2000]))
+            self._db.commit()
+
+    def recent(self, actor: str, limit: int = 6) -> list[tuple[str, str]]:
+        with self._lock:
+            rows = self._db.execute("SELECT said, reply FROM turns WHERE actor = ? ORDER BY at DESC LIMIT ?",
+                                    (actor, limit)).fetchall()
+        return [(s, r) for s, r in reversed(rows)]
+
+    def on(self, actor: str, day: date) -> list[tuple[str, str, str]]:
+        start, end = datetime.combine(day, datetime.min.time()), datetime.combine(day + timedelta(days=1), datetime.min.time())
+        with self._lock:
+            rows = self._db.execute("SELECT at, said, reply FROM turns WHERE actor = ? AND at >= ? AND at < ? ORDER BY at",
+                                    (actor, start.isoformat(), end.isoformat())).fetchall()
+        return [(a[11:16], s, r) for a, s, r in rows]
+
+    def search(self, actor: str, words: str, limit: int = 8) -> list[tuple[str, str, str]]:
+        terms = [w for w in re.findall(r"[\wäöüß]{3,}", words.lower())][:5]
+        if not terms:
+            return []
+        where = " AND ".join("(lower(said) LIKE ? OR lower(reply) LIKE ?)" for _ in terms)
+        params: list[Any] = [actor]
+        for t in terms:
+            params += [f"%{t}%", f"%{t}%"]
+        with self._lock:
+            rows = self._db.execute(f"SELECT at, said, reply FROM turns WHERE actor = ? AND {where} ORDER BY at DESC LIMIT ?",
+                                    (*params, limit)).fetchall()
+        return [(a[:16].replace("T", " "), s, r) for a, s, r in rows]
+
+    def close(self) -> None:
+        self._db.close()
+
+
+def register_learning_capabilities(registry: Any, history: History) -> None:
+    from .tools import Capability, InvocationContext
+
+    async def recall(args: dict[str, Any], ctx: InvocationContext) -> Any:
+        if args.get("query"):
+            found = history.search(ctx.actor, args["query"])
+            return {"query": args["query"], "turns": [{"at": a, "said": s, "reply": r} for a, s, r in found]}
+        day = args.get("day", "today")
+        target = date.today() - timedelta(days=1 if day == "yesterday" else 0)
+        return {"day": day, "turns": [{"at": a, "said": s, "reply": r} for a, s, r in history.on(ctx.actor, target)]}
+
+    registry.register(Capability(
+        name="assistant.history", domain="assistant", risk_class="R0",
+        description="Früheres Gespräch nachlesen: was heute/gestern besprochen wurde, oder Stichwortsuche im Verlauf "
+                    "(„Was hatte ich über den Urlaub gesagt?“).",
+        input_schema={"type": "object", "additionalProperties": False, "properties": {
+            "day": {"enum": ["today", "yesterday"]}, "query": {"type": "string", "minLength": 3, "maxLength": 80}}},
+        handler=recall))
+
+
+# --------------------------------------------------------------------------------------------------- Befehle
+# Nur Befehle, deren Argumente nicht von Uhrzeit, Datum oder freiem Text abhängen
+LEARNABLE = ("home.set_light", "home.set_climate", "home.set_cover", "home.activate_scene", "media.", "pc.open_app",
+             "pc.window", "pc.press_key", "pc.media_key", "pc.open_folder", "pc.system_action", "system.monitor",
+             "system.status", "lists.show", "info.news", "assistant.day_plan", "assistant.day_review")
+
+
+def learnable(capability: str) -> bool:
+    return any(capability == c or (c.endswith(".") and capability.startswith(c)) for c in LEARNABLE)
+
+
+def _key(text: str) -> str:
+    from .fastpath import normalize_utterance
+
+    return normalize_utterance(text)
+
+
+class LearnedCommands:
+    def __init__(self, path: Path | None = None, *, limit: int = 500) -> None:
+        self.path, self.limit = path, limit
+        self.items: dict[str, dict[str, Any]] = {}
+        try:
+            if path and path.exists():
+                self.items = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.items = {}
+
+    def _save(self) -> None:
+        if self.path is None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.items, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def learn(self, text: str, capability: str, arguments: dict[str, Any]) -> bool:
+        key = _key(text)
+        if not learnable(capability) or not 2 <= len(key.split()) <= 12 or "?" in text:
+            return False
+        self.items[key] = {"capability": capability, "arguments": arguments, "learned": date.today().isoformat(),
+                           "said": text.strip()}
+        if len(self.items) > self.limit:
+            self.items.pop(next(iter(self.items)))
+        self._save()
+        return True
+
+    def match(self, text: str) -> dict[str, Any] | None:
+        return self.items.get(_key(text))
+
+    def forget(self, text: str) -> bool:
+        if self.items.pop(_key(text), None) is None:
+            return False
+        self._save()
+        return True

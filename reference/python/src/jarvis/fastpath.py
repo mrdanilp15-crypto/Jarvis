@@ -843,6 +843,8 @@ _LANG = r"(?P<lang>englisch|französisch|spanisch|italienisch|türkisch|polnisch
         r"griechisch|kroatisch|schwedisch|dänisch|tschechisch|ukrainisch|japanisch|chinesisch|arabisch|deutsch)"
 TRANSLATE = [re.compile(r"^(?:übersetz|übersetze)(?: mir)?(?: bitte)? (?P<text>.+?) (?:auf|ins|in) " + _LANG + r"$"),
              re.compile(r"^(?:was heißt|was bedeutet|wie sagt man) (?P<text>.+?) (?:auf|in) " + _LANG + r"$")]
+HISTORY = re.compile(r"^(?:was|worüber) (?:haben|hatten) wir (?P<day>heute|gestern|vorhin|eben)(?: so)? (?:besprochen|geredet|gesprochen)"
+                     r"(?: über)?$|^was habe ich dich (?P<day2>heute|gestern) gefragt$")
 DAY_REVIEW = re.compile(r"^(?:tagesrückblick|tages ?bilanz|rückblick(?: auf (?:heute|den tag))?|wie war (?:mein|unser) tag|"
                         r"was (?:habe ich|haben wir|hast du) heute (?:alles )?(?:gemacht|erledigt)|was war heute (?:alles )?los|"
                         r"fass(?:e)? (?:meinen|den) tag zusammen)$")
@@ -1103,6 +1105,9 @@ class FastPath:
         for pattern in TRANSLATE:
             if (m := pattern.match(simple)) and len(m["text"].split()) <= 40:
                 return FastPathMatch("info.translate", {"text": m["text"].strip(" ,"), "language": m["lang"]}, 0.93, "translate")
+        if m := HISTORY.match(simple):
+            day = m["day"] or m["day2"]
+            return FastPathMatch("assistant.history", {"day": "yesterday" if day == "gestern" else "today"}, 0.94, "history")
         if DAY_REVIEW.match(simple):
             return FastPathMatch("assistant.day_review", {}, 0.95, "day_review")
         if m := DAY_PLAN.match(simple):

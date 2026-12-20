@@ -1,5 +1,17 @@
 # Änderungsprotokoll
 
+## Jarvis-Modul 2.17.0 – 2026-12-20
+
+### Neu – JARVIS lernt selbst dazu (lokal, ohne Training)
+- **Fakten von selbst merken**: „Ich wohne in Memmingen“, „Mein Hund heißt Bello“, „Ich mag keine Tomaten“ – ohne
+  „Merk dir“. Bestätigung „Notiert, Sir: Sie wohnen in Memmingen.“ Launen („Ich habe Hunger“), Gesundheit und
+  Geheimnisse (Passwort, Konto) werden nie automatisch gespeichert.
+- **Gesprächsverlauf bleibt** (data/history.db, ein Jahr): nach einem Neustart kennt JARVIS die letzten Wortwechsel;
+  „Was haben wir gestern besprochen?“ und Stichwortsuche für das Sprachmodell (`assistant.history`).
+- **Neue Befehle lernen**: Versteht das Sprachmodell einen unbekannten Satz als genau einen sicheren Befehl (Licht,
+  Radio, Programme, Fenster …), kennt JARVIS den Satz danach selbst – sofort und ohne Modell (data/learned.json).
+  „Das war falsch“ verlernt ihn wieder; im Zahnrad → Gedächtnis stehen alle gelernten Befehle zum Löschen.
+
 ## Jarvis-Modul 2.16.0 – 2026-12-20
 
 ### Neu – Funktionen

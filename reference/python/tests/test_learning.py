@@ -1,0 +1,91 @@
+"""2.17: selbst dazulernen – Fakten, Verlauf, gelernte Befehle."""
+import asyncio
+from datetime import date
+
+import pytest
+
+from jarvis.learning import History, LearnedCommands, extract_fact
+from jarvis.orchestrator import TurnRequest
+from jarvis.style import JarvisStyle, second_person
+from jarvis.testing import ScriptedProvider, say
+
+from conftest import ALEX
+
+
+@pytest.mark.parametrize("text,fact", [
+    ("Ich wohne in Memmingen.", "Ich wohne in Memmingen"), ("Jarvis, mein Hund heißt Bello", "Mein Hund heißt Bello"),
+    ("Übrigens, ich mag keine Tomaten", "Ich mag keine Tomaten"), ("Mein Lieblingsessen ist Lasagne", "Mein Lieblingsessen ist Lasagne"),
+    ("Ich arbeite als Mechatroniker", "Ich arbeite als Mechatroniker"),
+])
+def test_personal_facts_are_recognised(text, fact):
+    assert extract_fact(text) == fact
+
+
+@pytest.mark.parametrize("text", ["Ich habe Hunger", "Ich bin müde", "Mein Passwort ist 1234", "Ich liebe dich", "Ich bin hier",
+                                  "Ich bin krank", "Wie wird das Wetter?", "Ich mag dich"])
+def test_no_facts_from_moods_secrets_or_questions(text):
+    assert extract_fact(text) is None
+
+
+def test_confirmation_in_second_person():
+    assert second_person("Ich mag keine Tomaten") == "Sie mögen keine Tomaten"
+    assert JarvisStyle().fact_noted("Mein Hund heißt Bello") == "Notiert, Sir: Ihr Hund heißt Bello."
+
+
+def test_history_survives_restart(tmp_path):
+    history = History(tmp_path / "h.db")
+    history.add("user:alex", "Wie wird das Wetter im Urlaub?", "Sonnig.")
+    history.close()
+    again = History(tmp_path / "h.db")
+    assert again.recent("user:alex") == [("Wie wird das Wetter im Urlaub?", "Sonnig.")]
+    assert again.on("user:alex", date.today())[0][1] == "Wie wird das Wetter im Urlaub?"
+    assert again.search("user:alex", "urlaub")[0][1].startswith("Wie wird")
+    assert again.recent("user:other") == []
+
+
+def test_learned_commands_only_safe_ones(tmp_path):
+    learned = LearnedCommands(tmp_path / "l.json")
+    assert learned.learn("Mach es mal gemütlich", "home.set_light", {"entity_ids": ["light.wz"], "on": False})
+    assert not learned.learn("Erinner mich an den Müll", "reminder.create", {"text": "Müll", "at": "x"})
+    assert LearnedCommands(tmp_path / "l.json").match("Jarvis, mach es mal gemütlich!")["capability"] == "home.set_light"
+    assert learned.forget("mach es mal gemütlich") and learned.match("Mach es mal gemütlich") is None
+
+
+def _orchestrator(orchestrator, tmp_path):
+    orchestrator.style = JarvisStyle()
+    orchestrator.history = History(tmp_path / "h.db")
+    orchestrator.learned = LearnedCommands(tmp_path / "l.json")
+    return orchestrator
+
+
+def test_language_model_command_is_learned_then_unlearned(orchestrator, situation, tmp_path):
+    from jarvis.feedback import FeedbackStore
+    from jarvis.testing import call_tool
+
+    orc = _orchestrator(orchestrator, tmp_path)
+    orc.feedback = FeedbackStore(tmp_path / "f.json")
+    llm = ScriptedProvider([call_tool("home.set_light", {"entity_ids": ["light.kueche"], "on": True}), say("Erledigt.")])
+    run = lambda text, provider: asyncio.run(orc.handle_turn(TurnRequest(text, "s1", ALEX), provider=provider, situation=situation))  # noqa: E731
+    first = run("Ich brauch Licht beim Kochen", llm)
+    assert first.route.startswith("llm") and orc.learned.match("Ich brauch Licht beim Kochen")
+    again = run("Ich brauch Licht beim Kochen", ScriptedProvider([]))
+    assert again.route == "fast_path" and [a.capability for a in again.actions] == ["home.set_light"]
+    wrong = run("Das war falsch", ScriptedProvider([]))
+    assert "verlernt" in wrong.text and orc.learned.match("Ich brauch Licht beim Kochen") is None
+
+
+def test_facts_are_remembered_and_history_seeds_new_sessions(orchestrator, situation, tmp_path):
+    from jarvis.capabilities import register_memory_capabilities
+    from jarvis.memory import HashingEmbedder, InMemoryMemoryStore, MemoryService
+
+    orc = _orchestrator(orchestrator, tmp_path)
+    service = MemoryService(InMemoryMemoryStore(), HashingEmbedder())
+    register_memory_capabilities(orc.registry, service)
+    result = asyncio.run(orc.handle_turn(TurnRequest("Ich wohne in Memmingen", "s2", ALEX), provider=ScriptedProvider([]),
+                                         situation=situation))
+    assert result.text == "Notiert, Sir: Sie wohnen in Memmingen."
+    assert [i.content for i in asyncio.run(service.everything(user_id="alex"))] == ["Ich wohne in Memmingen"]
+    llm = ScriptedProvider([say("Gern.")])
+    asyncio.run(orc.handle_turn(TurnRequest("Erzähl einen Witz", "neue-sitzung", ALEX), provider=llm, situation=situation))
+    seen = [getattr(t, "text", "") for t in llm.requests[0]["transcript"]]
+    assert "Ich wohne in Memmingen" in seen

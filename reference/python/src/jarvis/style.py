@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from .persona import Persona
 from .voice.pipeline import SentenceSegmenter
 
-STYLE_VERSION = "2.16.0"
+STYLE_VERSION = "2.17.0"
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -299,6 +299,21 @@ REVIEW_GROUPS = [("timer.", "Timer"), ("reminder.", "Erinnerungen und Wecker"), 
                  ("media.", "Radio"), ("info.weather", "Wetter"), ("info.", "Auskünfte"), ("lists.", "Listen"),
                  ("pc.", "PC-Befehle"), ("calendar.", "Termine"), ("memory.", "Notizen"), ("knowledge.", "Auskünfte"),
                  ("web.", "Suchen"), ("message.", "Durchsagen"), ("system.", "Systemabfragen")]
+
+
+_SECOND = [(r"\bich bin\b", "Sie sind"), (r"\bich mag\b", "Sie mögen"), (r"\bich weiß\b", "Sie wissen"), (r"\bich habe\b", "Sie haben"), (r"\bich heiße\b", "Sie heißen"),
+           (r"\bich (\w+)e\b", r"Sie \1en"), (r"\bich\b", "Sie"), (r"\bmein\b", "Ihr"), (r"\bmeine\b", "Ihre"),
+           (r"\bmeinen\b", "Ihren"), (r"\bmeinem\b", "Ihrem"), (r"\bmeiner\b", "Ihrer"), (r"\bmich\b", "sich"),
+           (r"\bmir\b", "Ihnen")]
+
+
+def second_person(text: str) -> str:
+    """„Ich wohne in Memmingen“ -> „Sie wohnen in Memmingen“ (einfache Regeln, nur für die Bestätigung)."""
+    out = text.rstrip(".")
+    for pattern, repl in _SECOND:
+        out = re.sub(pattern, repl, out, count=1 if pattern.startswith("\\bich") else 0, flags=re.I)
+    out = re.sub(r"^ihr\b", "Ihr", out)
+    return out[:1].upper() + out[1:]
 
 
 def _join(parts: list[str]) -> str:
@@ -645,6 +660,20 @@ class PlainStyle:
         if r.get("mode") == "convert":
             return f"{num_de(r['amount'])} {r['from']} sind {num_de(value)} {r['to']}."
         return f"Das macht {num_de(value, 4)}."
+
+    def fact_noted(self, fact: str) -> str:
+        """„Ich wohne in Memmingen“ -> „Notiert, Sir: Sie wohnen in Memmingen.“"""
+        sir = f", {self.address}" if self.address else ""
+        return f"Notiert{sir}: {second_person(fact)}."
+
+    def history_text(self, result: dict[str, Any]) -> str:
+        turns = result.get("turns") or []
+        label = {"today": "Heute", "yesterday": "Gestern"}.get(result.get("day", ""), "Damals")
+        if not turns:
+            return f"{label} haben wir nichts besprochen, an das ich mich erinnere."
+        said = [f"„{verbatim(t['said'][:60])}“" for t in turns[-5:]]
+        more = f" – insgesamt {len(turns)} Wortwechsel" if len(turns) > 5 else ""
+        return f"{label} ging es zuletzt um: {_join(said)}{more}."
 
     def feedback_text(self, kind: str) -> str:
         sir = f", {self.address}" if self.address else ""
@@ -1061,6 +1090,8 @@ class JarvisStyle(PlainStyle):
             return "", f"{verbatim(result['word'][:1].upper() + result['word'][1:])} schreibt man: {result['letters']}."
         if capability == "info.translate" and isinstance(result, dict):
             return "", f"Auf {result['language']}: {verbatim(result['translation'])}"
+        if capability == "assistant.history" and isinstance(result, dict):
+            return "", self.history_text(result)
         if capability == "assistant.day_review" and isinstance(result, dict):
             return "", self.day_review_text(result)
         if capability == "assistant.day_plan":
