@@ -90,12 +90,85 @@ JOKE = re.compile(r"^(?:erzähl|sag|kennst du)(?: mir| uns)? (?:mal )?(?:noch )?
 _NUM = {"einem": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5}
 
 
+_F = r"(\d+(?:[.,]\d+)?)"
+MINUS_PCT = re.compile(rf"^(?:was|wie ?viel) (?:sind|ist|macht) {_F} ?(?P<u>euro|€)? ?(?P<op>minus|plus|weniger|abzüglich|zuzüglich) {_F} ?(?:prozent|%)(?: rabatt| mehrwertsteuer| mwst)?$")
+FRACTION = re.compile(rf"^(?:was|wie ?viel) (?:ist|sind) (?:die )?(?:(?P<n>ein|eine|einen|zwei|drei|vier|fünf|\d+) )?(?P<d>hälfte|halb|drittel|viertel|dreiviertel|fünftel|achtel|zehntel) (?:von|aus) {_F} ?(?P<u>[a-zäöüß]+)?$")
+_PARTS = {"hälfte": (1, 2), "halb": (1, 2), "drittel": (1, 3), "viertel": (1, 4), "dreiviertel": (3, 4), "fünftel": (1, 5),
+          "achtel": (1, 8), "zehntel": (1, 10)}
+ROOM_AREA = re.compile(rf"^wie ?(?:viele?|groß)?(?: quadratmeter| qm)?(?: hat| sind| ist) (?:ein |der |das |mein )?(?:raum|zimmer|fläche|boden|wand|garten|terrasse)"
+                       rf"(?: (?:mit|von))? {_F} ?(?:m|metern?)? ?(?:mal|x|×) ?{_F} ?(?:m|metern?)?$")
+CYLINDER = re.compile(rf"^(?:(?:was ist|berechne|wie groß ist) )?(?:das )?volumen (?:von |bei )?(?:einem |eines |einer )?(?:zylinders?|rohrs?|tonne|fass|runden \w+)"
+                      rf"(?: mit)? (?P<k>durchmesser|radius) {_F} ?(?P<u1>mm|cm|m|millimetern?|zentimetern?|metern?) (?:und )?(?:höhe|länge) {_F} ?(?P<u2>mm|cm|m|millimetern?|zentimetern?|metern?)$")
+WEEKDAY = re.compile(r"^(?:welcher|was für ein) (?:wochentag|tag) (?:ist|war|wird) (?:der |am )?(?P<d>\d{1,2})\. ?(?P<m>[a-zäöü]+|\d{1,2}\.?) ?(?P<y>\d{4})?$")
+AGE = re.compile(r"^wie alt (?:bin ich|ist (?:man|jemand|er|sie)|wäre (?:ich|er|sie)),? wenn (?:ich|man|er|sie|jemand) (?P<y>(?:19|20)\d\d) geboren (?:bin|ist|wurde)$")
+# Schüttgewichte (t je m³), übliche Richtwerte: von–bis
+WEIGHTS = {"beton": (2.3, 2.5), "stahlbeton": (2.4, 2.6), "bauschutt": (1.2, 1.6), "sand": (1.4, 1.8), "kies": (1.6, 1.9), "schotter": (1.5, 1.8),
+           "erde": (1.3, 1.8), "erdaushub": (1.5, 1.8), "mutterboden": (1.2, 1.6), "wasser": (1.0, 1.0), "holz": (0.4, 0.8),
+           "asphalt": (2.2, 2.4), "stahl": (7.85, 7.85), "ziegel": (1.2, 1.8), "sperrmüll": (0.1, 0.3), "grünschnitt": (0.15, 0.4)}
+WEIGHT = re.compile(rf"^wie ?(?:viel wiegt|viel wiegen|schwer (?:ist|sind)) (?:(?P<one>ein|einen)|{_F}) (?:kubikmeter|kubik|m³|m3) (?P<w>[a-zäöüß]+)$")
+
+
+def _f(text: str) -> float:
+    return float(text.replace(",", "."))
+
+
+def _de(value: float, digits: int = 2) -> str:
+    text = f"{value:,.{digits}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    return text.rstrip("0").rstrip(",") if "," in text else text
+
+
+def _numbers_answer(t: str, today: date) -> str | None:
+    """Alltagsrechnungen in Worten – exakt statt vom Sprachmodell geschätzt."""
+    from .when import MONTHS
+
+    if m := MINUS_PCT.match(t):
+        base, pct = _f(m[1]), _f(m[4])
+        less = m["op"] in ("minus", "weniger", "abzüglich")
+        value = base * (1 - pct / 100 if less else 1 + pct / 100)
+        euro = " Euro" if m["u"] else ""
+        return f"{_de(base)}{euro} {'minus' if less else 'plus'} {_de(pct)} Prozent sind {_de(value)}{euro}."
+    if m := FRACTION.match(t):
+        top, bottom = _PARTS[m["d"]]
+        n = m["n"] or "1"
+        count = int(n) if n.isdigit() else {"zwei": 2, "drei": 3, "vier": 4, "fünf": 5}.get(n, 1)
+        unit = f" {m['u'].capitalize()}" if m["u"] else ""
+        return f"Das sind {_de(_f(m[3]) * top * count / bottom)}{unit}."
+    if m := ROOM_AREA.match(t):
+        a, b = _f(m[1]), _f(m[2])
+        return f"{_de(a)} mal {_de(b)} Meter sind {_de(a * b)} Quadratmeter."
+    if m := CYLINDER.match(t):
+        def metres(value: str, unit: str) -> float:
+            return _f(value) * (0.001 if unit.startswith("mi") or unit == "mm" else 0.01 if unit.startswith(("z", "c")) else 1)
+        r = metres(m[2], m["u1"]) / (2 if m["k"] == "durchmesser" else 1)
+        volume = 3.141592653589793 * r * r * metres(m[4], m["u2"])
+        return f"Der Zylinder fasst rund {_de(volume, 3)} Kubikmeter, also etwa {_de(volume * 1000, 0)} Liter."
+    if (m := WEIGHT.match(t)) and m["w"] in WEIGHTS:
+        amount = 1.0 if m["one"] else _f(m[2])
+        low, high = (w * amount for w in WEIGHTS[m["w"]])
+        span = f"{_de(low)} Tonnen" if low == high else f"{_de(low)} bis {_de(high)} Tonnen"
+        return f"{_de(amount)} Kubikmeter {m['w'].capitalize()} {'wiegt' if amount == 1 else 'wiegen'} etwa {span} (Richtwert)."
+    if m := WEEKDAY.match(t):
+        month = int(m["m"].rstrip(".")) if m["m"].rstrip(".").isdigit() else MONTHS.get(m["m"], 0)
+        try:
+            day = date(int(m["y"] or today.year), month, int(m["d"]))
+        except ValueError:
+            return None
+        names = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+        return f"Der {day.day}.{day.month}.{day.year} {'war' if day < today else 'ist'} ein {names[day.weekday()]}."
+    if (m := AGE.match(t)) and int(m["y"]) < today.year:
+        years = today.year - int(m["y"])
+        return f"{years} – oder noch {years - 1}, falls der Geburtstag dieses Jahr noch kommt."
+    return None
+
+
 def extra_answer(text: str, now: datetime) -> str | None:
     """Antwort für einfache Sofortfragen – sonst None (dann übernimmt der normale Weg)."""
     global _joke_index
     t = re.sub(r"\s+", " ", text.lower().strip(" !.?")).replace("’", "'")
     t = re.sub(r"^(?:jarvis,? |hey jarvis,? |bitte |sag mal,? )+", "", t)
     today = now.date()
+    if number := _numbers_answer(t, today):
+        return number
     if m := COUNTDOWN.match(t):
         if hit := _holiday(m["what"], today):
             label, when = hit
@@ -103,7 +176,7 @@ def extra_answer(text: str, now: datetime) -> str | None:
             if days == 0:
                 return f"{label} ist heute, Sir."
             weeks = f" – gut {days // 7} Wochen" if days >= 14 else ""
-            return f"Bis {label} sind es noch {days} {'Tag' if days == 1 else 'Tage'}{weeks}."
+            return f"Bis {label} {'ist' if days == 1 else 'sind'} es noch {days} {'Tag' if days == 1 else 'Tage'}{weeks}."
     if WEEK.match(t):
         return f"Wir haben Kalenderwoche {today.isocalendar().week}."
     if COIN.match(t):

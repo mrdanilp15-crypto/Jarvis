@@ -1,5 +1,16 @@
 # Änderungsprotokoll
 
+## 2.26.0
+
+- **Wecker:** „Weck mich morgen um halb sieben“ stellte 18:30 Uhr – jetzt immer der Morgen, außer es wird abends/nachmittags oder eine Uhrzeit ab 12 genannt. „Lösch alle Wecker“ und „Welche Wecker sind gestellt?“ funktionieren.
+- **Mehrere Seiten:** „Öffne Hegeprint und danach YouTube“ öffnet beide nacheinander statt ein Programm dieses Namens zu suchen.
+- **Radio:** „Mach das Radio wieder aus“ schaltet aus (suchte vorher einen Sender „wieder aus“).
+- **Listen:** Kommas trennen Einträge richtig („Eier, Butter und Mehl“).
+- **Gedächtnis:** „Mein Hund heißt jetzt Rex“ ersetzt den alten Eintrag, ebenso ein Umzug; „Was für ein Auto fahre ich?“ und „Wann hat meine Frau Geburtstag?“ kommen aus dem Gedächtnis.
+- **Rechnen in Worten** ohne Sprachmodell: Prozent-Auf-/Abschlag, Brüche, Raumfläche, Zylinder, Kubikmeter, Schüttgewichte (Richtwerte), Wochentag, Alter.
+- **Umgangssprache:** „Wie spät is es“, „auf ne Viertelstunde“, „bisschen leiser“.
+- **Dokumente:** Auszüge früherer Fragen bleiben nicht im Verlauf – sonst lief der Kontext des lokalen Modells über.
+
 ## 2.25.1
 
 - Dokumente: Bei langen Dateien bekommt das Sprachmodell jetzt den Anfang plus die zur Frage passenden Stellen (auch zur vorigen Frage) statt nur der ersten 9.000 Zeichen – Einträge weit hinten (z. B. Seat/Cupra in einem Felgengutachten) werden gefunden. Antwort auf Deutsch, nur aus dem Dokument.

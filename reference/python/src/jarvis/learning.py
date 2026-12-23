@@ -56,6 +56,20 @@ def extract_fact(text: str) -> str | None:
     return clean[0].upper() + clean[1:]
 
 
+_UNIQUE = re.compile(r"^(?:ich (?:wohne|lebe|heiße)|mein name ist|(?:mein|meine) lieblings\w+ (?:ist|sind|heißt)|mein geburtstag ist)\b", re.I)
+_CHANGED = re.compile(r"^((?:mein|meine) [\wäöüß]+ (?:heißt|ist|wird|hat)|ich (?:arbeite|fahre|habe|mag|trinke|esse)) "
+                      r"(?:jetzt|inzwischen|mittlerweile|nun|neuerdings)\b", re.I)
+
+
+def fact_subject(fact: str) -> str | None:
+    """Satzanfang, der nur einmal gelten kann („ich wohne“) oder ausdrücklich geändert wurde („mein hund heißt jetzt …“)."""
+    m = _CHANGED.match(fact)
+    if m:
+        return m[1].lower() + " "
+    m = _UNIQUE.match(fact)
+    return m[0].lower() + " " if m else None
+
+
 # --------------------------------------------------------------------------------------------------- Verlauf
 class History:
     def __init__(self, path: Path | None = None, *, keep_days: int | None = None) -> None:

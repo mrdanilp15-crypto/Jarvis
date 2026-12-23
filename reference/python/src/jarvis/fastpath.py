@@ -193,8 +193,8 @@ SHORTCUTS = [(re.compile(f"^(?:{pattern})$"), key) for pattern, key in [
      r"spiel weiter|weiterspielen|fortsetzen|play|wiedergabe (?:fortsetzen|pausieren)|musik weiter", "play_pause"),
     (r"nächste[rsn]? (?:lied|song|titel|track)|(?:lied )?überspringen|skip", "next_track"),
     (r"(?:vorherige|vorige|letzte)[rsn]? (?:lied|song|titel|track)|(?:ein )?lied zurück", "previous_track"),
-    (r"(?:mach |dreh )?(?:den pc |den computer |den rechner |am pc )?(?:etwas |ein bisschen |ein wenig |viel )?lauter|lautstärke (?:hoch|erhöhen|rauf)", "volume_up"),
-    (r"(?:mach |dreh )?(?:den pc |den computer |den rechner |am pc )?(?:etwas |ein bisschen |ein wenig |viel )?leiser|lautstärke (?:runter|verringern)", "volume_down"),
+    (r"(?:mach |dreh )?(?:den pc |den computer |den rechner |am pc )?(?:mal |wieder |noch )*(?:etwas |(?:ein )?bisschen |ein wenig |viel |noch )?lauter|lautstärke (?:hoch|erhöhen|rauf)", "volume_up"),
+    (r"(?:mach |dreh )?(?:den pc |den computer |den rechner |am pc )?(?:mal |wieder |noch )*(?:etwas |(?:ein )?bisschen |ein wenig |viel |noch )?leiser|lautstärke (?:runter|verringern)", "volume_down"),
     (r"ton (?:aus|an|wieder an)|stumm(?:schalten)?|mute|stummschaltung (?:aus|an|aufheben)", "mute"),
     (r"kopier(?:e|en)?(?: das| es)?", "copy"),
     (r"füg(?:e)? (?:das |es )?ein|einfügen", "paste"),
@@ -271,13 +271,18 @@ SUN = re.compile(r"^(?:wann|um wie ?viel uhr) geht (?:heute )?die sonne (?P<dir>
                  r"^(?:wann ist (?:heute )?(?:der )?)?sonnen(?P<dir2>aufgang|untergang)(?: heute)?$")
 WAKE_ME = re.compile(r"^(?:weck|wecke)\s+mich\s+(?P<when>.+)$", re.I)
 REMIND = re.compile(r"^(?:erinnere|erinner|erinnre)\s+mich\s+(?P<rest>.+)$", re.I)
-TIMER_LIST = re.compile(r"^(?:wie (?:lange|viel zeit)\s+(?:läuft|hat|dauert)\s+(?:der|mein|den)\s+timer(?:\s+noch)?|"
+TIMER_LIST = re.compile(r"^(?:welche wecker (?:sind|habe ich|hab ich|gibt es|klingeln)(?: (?:gestellt|aktiv|an|gibt es))?|"
+                        r"(?:ist|wann ist|auf wann ist) (?:ein|der|mein) wecker gestellt|wann klingelt (?:der|mein) wecker|meine wecker|"
+                        r"(?:was sind|zeig(?:e)?(?: mir)?|welche sind) meine (?:timer|wecker|erinnerungen)|woran (?:sollst|wolltest) du mich erinnern|"
+                        r"wie (?:lange|viel zeit)\s+(?:läuft|hat|dauert)\s+(?:der|mein|den)\s+timer(?:\s+noch)?|"
                         r"welche (?:timer|erinnerungen) (?:laufen|habe ich|hab ich|gibt es|sind aktiv)|"
                         r"(?:laufende|meine) (?:timer|erinnerungen)|wie lange noch)$", re.I)
 TIMER_CANCEL = [
     re.compile(r"^(?:stopp|stop|stoppe|beende|lösch|lösche|brich|brech|cancel|entferne)\s+(?P<all>alle\s+)?"
                r"(?:(?:den|die|meinen|meine)\s+)?(?:(?P<label>[a-zäöüß]+)[- ]?)?(?P<what>timer|erinnerungen?|wecker)"
                r"(?:\s+ab)?$", re.I),
+    re.compile(r"^(?:mach|mache|schalt|schalte|stell|stelle|nimm)\s+(?P<all>alle\s+)?(?:(?:den|die|meinen|meine)\s+)?"
+               r"(?P<what>timer|wecker|erinnerungen?)\s+(?:wieder\s+)?(?:weg|aus|ab|raus)$", re.I),
     re.compile(r"^(?P<what>timer|wecker|erinnerung)\s+(?:aus|stopp|stop|abbrechen|löschen)$", re.I),
 ]
 CAL_ADD = [
@@ -307,10 +312,18 @@ MAIL_LIST = [
 ]
 
 
+def colloquial(text: str) -> str:
+    """Umgangssprache, wie die Spracherkennung sie schreibt: „Wie spät is es“, „isses“, „auf ne Viertelstunde“."""
+    text = re.sub(r"\bisses\b", "ist es", text, flags=re.I)
+    text = re.sub(r"\bis(?= (?:es|das|der|die|heute|morgen|denn|mein|meine)\b)", "ist", text)
+    text = re.sub(r"(?<![\w'’])['’]?ne\b(?= \w)", "eine", text)
+    return re.sub(r"(?<![\w'’])['’]?nen\b(?= \w)", "einen", text)
+
+
 def _time_text(text: str) -> str:
     """Wie normalize_utterance, aber mit Groß-/Kleinschreibung (Erinnerungstexte, Titel) und Punkten in Datums- und
     Uhrzeitangaben („3. Oktober“, „15.30“)."""
-    text = re.sub(r"[!?;„“\"]+", " ", text)
+    text = re.sub(r"[!?;„“\"]+", " ", colloquial(text))
     text = re.sub(r"(?<!\d)\.(?=\s|$)", " ", text)  # Satzpunkte, nicht „3.“
     text = re.sub(r"\s+", " ", text).strip()
     text = re.sub(rf"^(?:(?:hey|hallo|ok|okay)\s+)?{WAKE}\s*,?\s+|^(?:sag mal|bitte)\s+", "", text, flags=re.I)
@@ -561,6 +574,9 @@ LIST_REMOVE = [
     re.compile(r"^hak(?:e)?\s+(?P<item>.+?)\s+ab$"),
 ]
 LIST_CLEAR = re.compile(rf"^(?:leere|leer|lösche|lösch)\s+{_DET}(?P<list>{_LISTS})$")
+LIST_NEEDED = re.compile(r"^was (?:muss|soll|brauche?|müssen|brauchen) (?:ich|wir) (?:denn )?(?:noch )?(?:alles )?"
+                         r"(?:(?:ein)?kaufen|besorgen|(?:vom|beim|zum) einkaufen|aus dem supermarkt|vom supermarkt)$")
+LIST_BOUGHT = re.compile(r"^(?:die |den |das )?(?P<item>[a-zäöüß-]{3,30}) (?:habe?|haben) (?:ich|wir) (?:schon |bereits )?(?:gekauft|besorgt|eingekauft)$")
 PERCENT = re.compile(r"^(?:was|wie viel|wieviel) (?:sind|ist) (?P<pct>[\d.,]+) ?(?:prozent|%) (?:von|aus|auf) (?P<of>[\d.,]+)(?: [a-zäöüß]+)?$")
 CALC = re.compile(r"^(?:(?:was|wie viel|wieviel) (?:ist|sind|macht|ergibt)|rechne|berechne) (?P<expr>.+)$")
 CONVERT = [
@@ -580,7 +596,7 @@ STATIONS = (r"(?:(?:rock )?antenne(?: \w+)?|1 ?live|eins ?live|bayern ?[1-4]|swr
 RADIO_STATION = re.compile(rf"^(?:(?:spiel|spiele|hör|höre|starte|start|schalt|schalte|wechsel|wechsle|mach|mache)\s+)?(?:(?:mir|bitte)\s+)?"
                            rf"(?:(?:auf|zu|zum|für)\s+)?(?:(?:den\s+)?sender\s+|das\s+radio\s+|radio\s+)?(?P<station>{STATIONS})"
                            r"(?:\s+(?:an|ein|ab|hier|am pc|im browser|auf dem pc))?$")  # auch nur „Bayern 3.“ als Antwort auf „Welchen Sender?“
-RADIO_STOP = re.compile(r"^(?:radio|musik|mucke) (?:aus|stopp|stoppen|beenden)$|^(?:schalte|schalt|mach) (?:das |die )?(?:radio|musik|mucke) aus$|"
+RADIO_STOP = re.compile(r"^(?:radio|musik|mucke) (?:aus|stopp|stoppen|beenden)$|^(?:schalte|schalt|mach|mache) (?:das |die )?(?:radio|musik|mucke) (?:(?:jetzt|wieder|bitte|mal) )*(?:aus|ab|weg|leise aus)$|"
                         r"^stopp(?:e)? (?:das )?radio$")
 # „Spiel Musik“ ohne Sender: zuletzt gehörter oder Lieblingssender (radio.RadioMemory)
 MUSIC = re.compile(r"^(?:spiel|spiele|mach|starte|schalte?)(?: mal| doch| uns)* (?:(?:etwas|ein bisschen|ein wenig|ein paar) )?"
@@ -614,11 +630,13 @@ def _num(text: str) -> float | None:
         return None
 
 
-def _lists(simple: str) -> FastPathMatch | None:
+def _lists(simple: str, raw: str = "") -> FastPathMatch | None:
     from .lists import split_items
 
+    # Kommas trennen die Einträge – normalize_utterance hat sie entfernt, deshalb der Satz mit Kommas
+    listed = re.sub(r"\s+", " ", re.sub(r"(?:,? bitte)?[ .!?]*$", "", raw.lower())).strip() if raw else simple
     for pattern in LIST_ADD:
-        if m := pattern.match(simple):
+        if m := pattern.match(listed) or pattern.match(simple):
             key = "todo" if "aufgabe" in simple or "to-do" in simple or simple.startswith("todo") else (m.groupdict().get("list") or "")
             items = split_items(m["items"])
             if items and not re.search(r"\b(?:mich|dich|ihn|sie|es)\b", m["items"]):
@@ -630,6 +648,10 @@ def _lists(simple: str) -> FastPathMatch | None:
     for pattern in LIST_REMOVE:
         if m := pattern.match(simple):
             return FastPathMatch("lists.remove", {"list": _list_key(m.groupdict().get("list")), "item": m["item"].strip()}, 0.93, "list_remove")
+    if LIST_NEEDED.match(simple):
+        return FastPathMatch("lists.show", {"list": "einkauf"}, 0.93, "list_show")
+    if m := LIST_BOUGHT.match(simple):
+        return FastPathMatch("lists.remove", {"list": "einkauf", "item": m["item"].strip()}, 0.9, "list_remove")
     if m := LIST_CLEAR.match(simple):
         return FastPathMatch("lists.clear", {"list": _list_key(m["list"])}, 0.93, "list_clear")
     return None
@@ -835,11 +857,17 @@ def _media(simple: str) -> FastPathMatch | None:
 def _alarm_time(when: str, now: datetime) -> datetime | None:
     """„halb sieben“, „7“, „6:30“ für den Wecker: der nächste solche Zeitpunkt am Morgen, außer „abends“/„nachmittags“ steht dabei."""
     when = re.sub(r"^(?:auf|für|um)\s+", "", when.strip())
-    parsed = parse_when(f"um {when}", now) or parse_when(when, now)
+    if re.match(r"in\s", when.lower()):  # „in 20 Minuten“: genau so
+        parsed = parse_when(when, now)
+        return parsed.at if parsed else None
+    # „halb sieben“ -> „um halb sieben“; steht schon ein „um“ da („morgen um 7“), bleibt der Satz, wie er ist
+    has_um = re.search(r"\bum\s", when, re.I)
+    parsed = parse_when(when, now) if has_um else (parse_when(f"um {when}", now) or parse_when(when, now))
     if parsed is None:
         return None
     at = parsed.at
-    if at.hour >= 12 and not re.search(r"abend|nachmittag|mittag|\b(?:1[2-9]|2[0-3])\b", when):
+    if at.hour >= 12 and not re.search(r"abend|nachmittag|mittag|\b(?:1[2-9]|2[0-3])\b|zwölf|(?:drei|vier|fünf|sech|sieb|acht|neun)zehn|"
+                                       r"zwanzig", when.lower()):
         at = at.replace(hour=at.hour - 12)
         if at <= now:
             at += timedelta(days=1)
@@ -876,7 +904,7 @@ MODEL_COMPARE = re.compile(r"^(?:vergleich|vergleiche|teste|test) (?:meine |die 
 
 
 def _extras(simple: str, raw: str) -> FastPathMatch | None:
-    if found := _lists(simple) or _calc(simple) or _media(simple):
+    if found := _lists(simple, raw) or _calc(simple) or _media(simple):
         return found
     if MODEL_COMPARE.match(simple):
         return FastPathMatch("system.model_compare", {}, 0.95, "model_compare")
@@ -1040,7 +1068,7 @@ CONVERSATION = [
 
 def normalize_utterance(text: str) -> str:
     """Kleinbuchstaben, ohne Satzzeichen, ohne Anrede/Füllwörter am Rand („Jarvis, …“, „… bitte“)."""
-    text = re.sub(r"[.,!?;:„“\"]+", " ", text.lower())
+    text = re.sub(r"[.,!?;:„“\"]+", " ", colloquial(text.lower()))
     text = re.sub(r"\s+", " ", text).strip()
     text = re.sub(rf"^(?:(?:hey|hallo|ok|okay)\s+)?{WAKE}\s+|^(?:sag mal|bitte)\s+", "", text)
     return re.sub(rf"\s+(?:bitte|{WAKE}|sir)$", "", text).strip()
@@ -1139,9 +1167,9 @@ class FastPath:
                 return FastPathMatch("reminder.create", {"text": "Aufstehen", "at": at.isoformat()}, 0.93,
                                      "wake_me", {"at": at.isoformat()})
         if m := WAKE_ME.match(plain):
-            if when := parse_when(m["when"], now):
-                return FastPathMatch("reminder.create", {"text": "Aufstehen", "at": when.at.isoformat()}, 0.93,
-                                     "wake_me", {"at": when.at.isoformat()})
+            if at := _alarm_time(re.sub(r"\b(?:erst|schon|bitte|doch|wieder|lieber)\s+", "", m["when"], flags=re.I), now):
+                return FastPathMatch("reminder.create", {"text": "Aufstehen", "at": at.isoformat()}, 0.93,
+                                     "wake_me", {"at": at.isoformat()})
         if m := REMIND.match(plain):
             when = parse_when(m["rest"], now)
             if when is None:
@@ -1152,7 +1180,9 @@ class FastPath:
             return FastPathMatch("timer.list", {}, 0.93, "timer_list")
         for pattern in TIMER_CANCEL:
             if m := pattern.match(plain):
-                what = m["what"]
+                what = m["what"].lower()
+                if what == "wecker":  # Wecker sind Erinnerungen „Aufstehen“
+                    return FastPathMatch("timer.cancel", {"kind": "reminder", "label": "Aufstehen"}, 0.93, "timer_cancel")
                 arguments: dict[str, Any] = {"kind": "reminder" if what.startswith("erinnerung") else "timer"}
                 if m.groupdict().get("all") or what == "erinnerungen":
                     arguments["all"] = True

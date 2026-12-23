@@ -47,7 +47,7 @@ from .llm.base import (
     UserTurn,
 )
 from .maildialog import MailDraft, Step, advance, compose_body, take_recipient
-from .learning import extract_fact, learnable
+from .learning import extract_fact, fact_subject, learnable
 from .style import second_person
 from .memory import MemoryService
 from .pc import resolve_recipient
@@ -159,6 +159,20 @@ ACTION_CLAIM = re.compile(
     r"abgespielt|aktiviert|ausgemacht|angemacht|geschlossen|gesperrt|eingerichtet))\b(?! (?:mir|vor|fest|sicher)\b)|"
     r"\bich werde (?:\w+ ){0,7}(?:starten|einschalten|ausschalten|abspielen|öffnen|stellen|aktivieren|finden und|"
     r"auswählen und|abspielen lassen|starten lassen)\b", re.I)
+OPEN_TWO = re.compile(r"^(?:(?:hey )?jarvis,? )?(?P<verb>öffne|starte|start|zeig|zeige)\s+(?:mir\s+)?(?P<a>[^,]{2,40}?)\s*,?\s+(?:und dann|und danach|und|dann|danach)\s+"
+                      r"(?P<b>.{2,60})$", re.I)
+OPEN_VERB = re.compile(r"^(?:öffne|starte?|zeige?|such|suche|google|spiele?|mach|stell|schalte?|schreib)\b", re.I)
+
+
+def open_steps(text: str) -> list[str]:
+    """„Öffne A und danach B“ -> [„Öffne A“, „Öffne B“]; „… und such nach X“ behält das eigene Verb."""
+    m = OPEN_TWO.match(text.strip().rstrip(".!?"))
+    if not m:
+        return []
+    second = m["b"].strip()
+    return [f"{m['verb']} {m['a'].strip()}", second if OPEN_VERB.match(second) else f"{m['verb']} {second}"]
+
+
 MULTI_SPLIT = re.compile(r"\s*,?\s+(?:und dann|und danach|und außerdem|und auch|und|dann|danach)\s+|\s*;\s*", re.I)
 WRONG = re.compile(r"^(?:das (?:war|ist) (?:falsch|nicht richtig|quatsch|unsinn|nicht gut)|das stimmt nicht|"
                    r"melde (?:den|diesen) fehler|merk dir den fehler|fehler melden)$")
@@ -206,10 +220,11 @@ def wrong_volume(text: str) -> tuple[list[float], str] | None:
 
 SELF_QUESTION = re.compile(
     r"^(?:und |sag mal,? |weißt du(?:,| noch,?)? )?(?:wie (?:heißt|heißen|alt (?:ist|sind|bin)) (?:mein|meine|ich)|wo (?:wohne|arbeite|lebe) ich|"
-    r"was (?:mag|trinke|esse|arbeite|bin) ich|wann (?:ist|hat) mein|wer (?:ist|sind) mein|was (?:ist|sind) mein|"
+    r"was (?:mag|trinke|esse|arbeite|bin) ich|wann (?:ist|hat) (?:mein|meine|meiner)|wer (?:ist|sind) (?:mein|meine)|was (?:ist|sind) mein|"
+    r"(?:was für (?:ein|eine|einen)|welches|welche|welchen) [\wäöüß]+ (?:fahre|habe|hab|esse|trinke|höre|mag) ich|"
     r"was weißt du (?:alles )?über (?:mich|meine?n?))\b", re.I)
 SELF_STOP = {"wie", "heißt", "heißen", "mein", "meine", "meinen", "meiner", "ich", "was", "wer", "wann", "ist", "sind",
-             "hat", "bin", "und", "sag", "mal", "weißt", "noch", "über", "mich", "alt", "der", "die", "das"}
+             "hat", "bin", "und", "für", "ein", "eine", "einen", "welches", "welche", "welchen", "habe", "hab", "jetzt", "sag", "mal", "weißt", "noch", "über", "mich", "alt", "der", "die", "das"}
 HOME = re.compile(r"\b(?i:ich wohne|wohne ich|ich lebe|ich komme aus|wohnort(?: ist)?)\s+(?i:in |im |aus )?(?P<place>[A-ZÄÖÜ][\wäöüß-]+(?: [A-ZÄÖÜ][\wäöüß-]+)?)")
 
 
@@ -675,6 +690,13 @@ class Orchestrator:
             match = None  # Haus verbunden, aber ohne Raumzuordnung: das LLM klärt, welches Gerät gemeint ist
         if match is not None and match.capability in ("assistant.leave", "assistant.return"):
             return await self._leave_or_return(match.capability == "assistant.leave", req, situation)
+        if match is not None and match.grammar == "pc_open_guess" and (steps := open_steps(req.text)):
+            # „Öffne Hegeprint und danach YouTube“: nacheinander öffnen, nicht nach einem Programm dieses Namens suchen
+            done = [await self._handle(replace(req, text=step), provider=provider, situation=situation, stream=None,
+                                       effort=effort) for step in steps]
+            return TurnResult(" ".join(d.text for d in done if d.text), route="fast_path",
+                              actions=[a for d in done for a in d.actions],
+                              pending_confirmation=next((d.pending_confirmation for d in done if d.pending_confirmation), None))
         if match is not None and match.grammar == "pc_open_guess":
             # Unbekannter Name („Öffne Steam“): nur direkt starten, wenn der PC ein passendes Programm hat –
             # sonst ist womöglich gar kein Programm gemeint („Öffne die Einkaufsliste“), das klärt das LLM.
@@ -726,6 +748,7 @@ class Orchestrator:
                 correlation_id=req.correlation_id, session_id=req.session_id, via="fast_path",
                 ctx=PolicyContext(tainted=False, allowed_domains=None, mode=req.mode, now=situation.now))
             if record.status == "succeeded":
+                await self._replace_old_fact(req, fact)
                 return TurnResult(self.style.fact_noted(fact), route="fast_path", actions=[record])
 
         # 3d) Frage nach Gemerktem („Wie heißt mein Hund?“): aus dem Gedächtnis, ohne Modell
@@ -803,6 +826,12 @@ class Orchestrator:
         if self.lessons is not None and self.lessons.items:
             memories = [*(f"(Gelernt) {t}" for t in self.lessons.texts()[-15:]), *memories]
         system = self.context.system_prompt(situation, memories)
+        # Dokument-Auszüge früherer Fragen aus dem Verlauf nehmen: sonst passt der Prompt nicht mehr in den Kontext des
+        # lokalen Modells und Ollama schneidet still vorne ab (dann fehlen Regeln oder der aktuelle Auszug)
+        if sources.startswith("<document"):
+            for i, old in enumerate(session.transcript):
+                if isinstance(old, UserTurn) and old.sources.startswith("<document"):
+                    session.transcript[i] = replace(old, sources="")
         session.transcript.append(UserTurn(req.text, context=system.dynamic, sources=sources))
         known = frozenset(c.domain for c in self.registry.all())
         wanted = wanted_domains(req.text, known, session.last_domains)
@@ -1531,6 +1560,19 @@ class Orchestrator:
             log.debug("Wohnort aus dem Gedächtnis nicht lesbar", exc_info=True)
         return None
 
+    async def _replace_old_fact(self, req: TurnRequest, fact: str) -> None:
+        """Überholtes vergessen: „Mein Hund heißt jetzt Rex“ ersetzt „Mein Hund heißt Bello“, ein Umzug den alten Wohnort."""
+        subject = fact_subject(fact)
+        if subject is None or self.memory is None:
+            return
+        try:
+            user = self._user_id(req)
+            for item in await self.memory.everything(user_id=user, limit=500):
+                if item.content != fact and item.content.lower().startswith(subject):
+                    await self.memory.store.forget(item.id, user_id=user)
+        except Exception:
+            log.warning("alten Eintrag nicht ersetzt", exc_info=True)
+
     async def _from_memory(self, req: TurnRequest) -> str | None:
         """Beantwortet Fragen über den Nutzer aus gemerkten Fakten; ehrlich, wenn nichts bekannt ist."""
         try:
@@ -1541,7 +1583,10 @@ class Orchestrator:
         if re.search(r"was weißt du (?:alles )?über mich", low):
             return self.style.memory_answer([second_person(i.content) for i in items[:6]], None)
         words = {_stem(w) for w in re.findall(r"[a-zäöüß]{3,}", low) if w not in SELF_STOP}
-        hits = [i.content for i in items if words & {_stem(w) for w in re.findall(r"[a-zäöüß]{3,}", i.content.lower())}]
+        # Die Einträge mit den meisten gemeinsamen Wörtern: „Wann hat meine Frau Geburtstag?“ meint nicht „Meine Frau heißt …“
+        scored = [(len(words & {_stem(w) for w in re.findall(r"[a-zäöüß]{3,}", i.content.lower())}), i.content) for i in items]
+        best = max((n for n, _ in scored), default=0)
+        hits = [content for n, content in scored if n and n == best]
         if not hits:  # nach Bedeutung statt nach gleichen Wörtern („Was weiß ich über mein Auto?“ -> „Der Golf …“)
             try:
                 found = await self.memory.search_items(req.text, user_id=self._user_id(req), top_k=3, min_similarity=0.55)

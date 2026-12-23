@@ -53,7 +53,10 @@ for group, base, names in [
     ("masse", 1.0, {"gramm": 1, "g": 1, "kilogramm": 1000, "kilo": 1000, "kg": 1000, "pfund": 500, "unze": 28.3495,
                     "unzen": 28.3495, "tonne": 1_000_000, "tonnen": 1_000_000}),
     ("volumen", 1.0, {"liter": 1, "l": 1, "milliliter": 0.001, "ml": 0.001, "gallone": 3.78541, "gallonen": 3.78541,
-                      "tasse": 0.25, "tassen": 0.25}),
+                      "tasse": 0.25, "tassen": 0.25, "kubikmeter": 1000, "m³": 1000, "m3": 1000, "kubik": 1000,
+                      "kubikzentimeter": 0.001, "cm³": 0.001, "kubikdezimeter": 1}),
+    ("fläche", 1.0, {"quadratmeter": 1, "m²": 1, "m2": 1, "qm": 1, "hektar": 10_000, "ar": 100, "quadratkilometer": 1_000_000,
+                     "quadratzentimeter": 0.0001, "cm²": 0.0001}),
     ("tempo", 1.0, {"km/h": 1, "kmh": 1, "meilen pro stunde": 1.609344, "mph": 1.609344, "m/s": 3.6}),
 ]:
     for name, factor in names.items():
